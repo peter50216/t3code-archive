@@ -10723,6 +10723,18 @@
   "6e389393e0a32fda": "Twoja następna wiadomość rozpocznie nową sesję",
   "e037b5138d879a2a": "Agent nie zobaczy wcześniejszych wiadomości w tym wątku.",
   "47d48991411b7be7": "Zachowaj bieżącą sesję",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " polecenia w toku"],
+        "many": [["count"], " poleceń w toku"],
+        "one": "Polecenie w toku",
+        "other": [["count"], " poleceń w toku"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "Edytuj albo naciśnij Esc, aby anulować",
   "00a790e096f9fa31": [
     [
@@ -10733,6 +10745,18 @@
         "many": ["Wysyłanie, gdy ", ["count"], " obrazów będzie gotowych"],
         "one": "Wysyłanie, gdy obraz będzie gotowy",
         "other": ["Wysyłanie, gdy ", ["count"], " obrazów będzie gotowych"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wysyłanie po zakończeniu ", ["count"], " poleceń"],
+        "many": ["Wysyłanie po zakończeniu ", ["count"], " poleceń"],
+        "one": "Wysyłanie po zakończeniu polecenia",
+        "other": ["Wysyłanie po zakończeniu ", ["count"], " poleceń"]
       }
     ]
   ],

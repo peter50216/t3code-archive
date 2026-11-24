@@ -9811,6 +9811,16 @@
   "6e389393e0a32fda": "Deine nächste Nachricht startet eine neue Sitzung",
   "e037b5138d879a2a": "Der Agent sieht frühere Nachrichten in diesem Thread nicht.",
   "47d48991411b7be7": "Aktuelle Sitzung behalten",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "Zum Abbrechen bearbeiten oder Esc drücken",
   "00a790e096f9fa31": [
     [
@@ -9819,6 +9829,16 @@
       {
         "one": "Wird gesendet, sobald das Bild bereit ist",
         "other": ["Wird gesendet, sobald ", ["count"], " Bilder bereit sind"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],

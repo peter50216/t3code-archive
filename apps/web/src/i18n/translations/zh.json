@@ -8915,6 +8915,16 @@
   "6e389393e0a32fda": "你的下一条消息将以全新上下文开始",
   "e037b5138d879a2a": "智能体将看不到这个会话里之前的消息。",
   "47d48991411b7be7": "保留当前上下文",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "编辑或按 Esc 取消",
   "00a790e096f9fa31": [
     [
@@ -8923,6 +8933,16 @@
       {
         "=1": "图片就绪后发送",
         "other": [["count"], " 张图片就绪后发送"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],

@@ -9117,6 +9117,16 @@
   "6e389393e0a32fda": "다음 메시지부터 새 세션이 시작됩니다",
   "e037b5138d879a2a": "에이전트는 이 스레드의 이전 메시지를 볼 수 없습니다.",
   "47d48991411b7be7": "현재 세션 유지",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "편집하거나 Esc를 눌러 취소",
   "00a790e096f9fa31": [
     [
@@ -9125,6 +9135,16 @@
       {
         "=1": "이미지가 준비되면 전송",
         "other": ["이미지 ", ["count"], "개가 준비되면 전송"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],

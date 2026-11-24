@@ -9725,6 +9725,16 @@
   "6e389393e0a32fda": "Tu próximo mensaje inicia una sesión nueva",
   "e037b5138d879a2a": "El agente no verá los mensajes anteriores de este hilo.",
   "47d48991411b7be7": "Mantener la sesión actual",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "Edita o pulsa Esc para cancelar",
   "00a790e096f9fa31": [
     [
@@ -9733,6 +9743,16 @@
       {
         "one": "Se enviará cuando la imagen esté lista",
         "other": ["Se enviará cuando ", ["count"], " imágenes estén listas"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],

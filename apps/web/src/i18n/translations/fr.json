@@ -9787,6 +9787,16 @@
   "6e389393e0a32fda": "Votre prochain message démarre une nouvelle session",
   "e037b5138d879a2a": "L’agent ne verra pas les messages précédents de ce fil.",
   "47d48991411b7be7": "Garder la session actuelle",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "Modifiez ou appuyez sur Échap pour annuler",
   "00a790e096f9fa31": [
     [
@@ -9795,6 +9805,16 @@
       {
         "one": "Envoi dès que l’image est prête",
         "other": ["Envoi dès que les ", ["count"], " images sont prêtes"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],

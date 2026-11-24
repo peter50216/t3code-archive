@@ -9220,6 +9220,16 @@
   "6e389393e0a32fda": "次のメッセージで新しいセッションが始まります",
   "e037b5138d879a2a": "エージェントはこのスレッドの以前のメッセージを参照できません。",
   "47d48991411b7be7": "現在のセッションを維持",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "編集または Esc でキャンセル",
   "00a790e096f9fa31": [
     [
@@ -9228,6 +9238,16 @@
       {
         "=1": "画像の準備ができたら送信",
         "other": [["count"], "枚の画像の準備ができたら送信"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],

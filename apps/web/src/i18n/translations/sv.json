@@ -9681,6 +9681,16 @@
   "6e389393e0a32fda": "Ditt nästa meddelande startar en ny session",
   "e037b5138d879a2a": "Agenten ser inte tidigare meddelanden i den här tråden.",
   "47d48991411b7be7": "Behåll den aktuella sessionen",
+  "c2b1cea04bfdcdc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Running command",
+        "other": ["Running ", ["count"], " commands"]
+      }
+    ]
+  ],
   "fb0ed973eddc882d": "Redigera eller tryck Esc för att avbryta",
   "00a790e096f9fa31": [
     [
@@ -9689,6 +9699,16 @@
       {
         "one": "Skickas när bilden är klar",
         "other": ["Skickas när ", ["count"], " bilder är klara"]
+      }
+    ]
+  ],
+  "2a14f58210a6abd3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sending once the command finishes",
+        "other": ["Sending once ", ["count"], " commands finish"]
       }
     ]
   ],
