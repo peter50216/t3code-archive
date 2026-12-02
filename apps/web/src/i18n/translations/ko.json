@@ -6388,6 +6388,7 @@
   "6e63446be265174c": "이슈 열기",
   "c239ef746faef305": "다른 앱에서 T3 Code 사용(MCP)",
   "c4a57796810f295b": "워크플로 열기",
+  "6135555f6c4ec20b": "Open questions",
   "cb786d50180baabf": "사용량 열기",
   "43bf8f748f083289": "다음 작업 영역으로 포커스 이동",
   "b67bb846c01caafa": "이전 작업 영역으로 포커스 이동",
@@ -9249,6 +9250,9 @@
   "a8175464e9a87042": "추가 승인 옵션",
   "6c11f1262e9345cf": "질문과 옵션 표시",
   "8d81f55316b149aa": "질문과 옵션 숨기기",
+  "4664bc74668eba7f": "Question",
+  "495fcf43280549d1": [["provider"], " needs an answer"],
+  "f2491d1cd8ba6272": "The agent needs an answer",
   "2b5e43938bc6c7cf": "답하지 않고 질문 닫기",
   "22fd06b218d9da8a": "제출하는 중...",
   "90fb00d7799dd2a1": "제출",
@@ -13266,7 +13270,7 @@
   "8ee720af9d54a762": "미리보기를 사용할 수 없습니다",
   "21143872c444ccc5": "아티팩트를 불러올 수 없습니다",
   "8a1f9bbe21d7c3c8": "이전",
-  "5eb8c8980296dbfb": "다음",
+  "5eb8c8980296dbfb": "Next",
   "c317fa79a76d4963": "소스",
   "552a619e54d5a384": "이 리비전에는 아티팩트가 없습니다",
   "92bb23bf0e906311": ["이 브랜치는 ", ["baseBranch"], "보다 오래되었습니다."],
@@ -14938,6 +14942,16 @@
     ]
   ],
   "095a31bac63ac346": "스레드 풀 리퀘스트를 업데이트할 수 없습니다",
+  "14d5921bf9323ba3": "New question",
+  "bbfc65bf01dc22b9": "The agent changed this question. Check it and submit again.",
+  "59cf0440e2e72094": "No open questions",
+  "21d2183258a777db": "When an agent asks a question that does not stop its work, it shows here until you answer it.",
+  "139346939ddb8072": "Updated",
+  "47c77a112e5698f7": "Or type your own answer",
+  "321de757f3cb7b62": "Your own answer",
+  "eb84517c95dccad2": "Submit",
+  "26fd2dba1aa7dec3": "Questions",
+  "05246c2fea83fa32": "Loading questions…",
   "9ac86d9a92dfda2c": "현재",
   "bbfee7d6375fc94b": [["count"], "개 중 ", ["position"], "번째"],
   "f52752fa2ecef485": "현재",
@@ -20654,6 +20668,16 @@
   "2fbd421139ce3c29": "뒤로",
   "c4828c33d09ed09c": "앞으로",
   "18600b36873c0a35": "T3 Code 홈",
+  "8197623b3d491be8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Questions, ", ["count"], " open"],
+        "other": ["Questions, ", ["count"], " open"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -20757,6 +20781,16 @@
   "615d2fdc0a93bb24": "깨어남",
   "3289313a9cc92802": "완료",
   "915c92ecde05b381": "대기 중",
+  "85f3330bfdb5f354": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open question"],
+        "other": [["count"], " open questions"]
+      }
+    ]
+  ],
   "231c9f85d96ddef0": ["이슈 ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [

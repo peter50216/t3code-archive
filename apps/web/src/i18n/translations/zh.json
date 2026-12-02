@@ -6226,6 +6226,7 @@
   "6e63446be265174c": "打开 issue",
   "c239ef746faef305": "在其他应用中使用 T3 Code（MCP）",
   "c4a57796810f295b": "打开工作流",
+  "6135555f6c4ec20b": "Open questions",
   "cb786d50180baabf": "打开用量",
   "43bf8f748f083289": "聚焦下一个工作区区域",
   "b67bb846c01caafa": "聚焦上一个工作区区域",
@@ -9047,6 +9048,9 @@
   "a8175464e9a87042": "更多审批选项",
   "6c11f1262e9345cf": "显示问题及其选项",
   "8d81f55316b149aa": "隐藏问题及其选项",
+  "4664bc74668eba7f": "Question",
+  "495fcf43280549d1": [["provider"], " needs an answer"],
+  "f2491d1cd8ba6272": "The agent needs an answer",
   "2b5e43938bc6c7cf": "不回答并关闭问题",
   "22fd06b218d9da8a": "正在提交…",
   "90fb00d7799dd2a1": "提交",
@@ -12998,7 +13002,7 @@
   "8ee720af9d54a762": "无法预览",
   "21143872c444ccc5": "无法加载构件",
   "8a1f9bbe21d7c3c8": "上一页",
-  "5eb8c8980296dbfb": "下一页",
+  "5eb8c8980296dbfb": "Next",
   "c317fa79a76d4963": "源代码",
   "552a619e54d5a384": "此版本没有构件",
   "92bb23bf0e906311": ["此分支落后于 ", ["baseBranch"], "。"],
@@ -14665,6 +14669,16 @@
     ]
   ],
   "095a31bac63ac346": "无法更新会话的 pull request",
+  "14d5921bf9323ba3": "New question",
+  "bbfc65bf01dc22b9": "The agent changed this question. Check it and submit again.",
+  "59cf0440e2e72094": "No open questions",
+  "21d2183258a777db": "When an agent asks a question that does not stop its work, it shows here until you answer it.",
+  "139346939ddb8072": "Updated",
+  "47c77a112e5698f7": "Or type your own answer",
+  "321de757f3cb7b62": "Your own answer",
+  "eb84517c95dccad2": "Submit",
+  "26fd2dba1aa7dec3": "Questions",
+  "05246c2fea83fa32": "Loading questions…",
   "9ac86d9a92dfda2c": "当前",
   "bbfee7d6375fc94b": ["第 ", ["position"], " 个，共 ", ["count"], " 个"],
   "f52752fa2ecef485": "当前",
@@ -20300,6 +20314,16 @@
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
   "18600b36873c0a35": "T3 Code 首页",
+  "8197623b3d491be8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Questions, ", ["count"], " open"],
+        "other": ["Questions, ", ["count"], " open"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -20399,6 +20423,16 @@
   "615d2fdc0a93bb24": "已唤醒",
   "3289313a9cc92802": "完成",
   "915c92ecde05b381": "待同步",
+  "85f3330bfdb5f354": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open question"],
+        "other": [["count"], " open questions"]
+      }
+    ]
+  ],
   "231c9f85d96ddef0": ["议题 ", ["key"], "：", ["title"], "，", ["state"]],
   "aa39617918698ec0": [
     [

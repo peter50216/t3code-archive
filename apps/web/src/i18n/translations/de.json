@@ -6923,6 +6923,7 @@
   "6e63446be265174c": "Issues öffnen",
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
+  "6135555f6c4ec20b": "Open questions",
   "cb786d50180baabf": "Nutzung öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
@@ -9943,6 +9944,9 @@
   "a8175464e9a87042": "Weitere Genehmigungsoptionen",
   "6c11f1262e9345cf": "Frage und Optionen anzeigen",
   "8d81f55316b149aa": "Frage und Optionen ausblenden",
+  "4664bc74668eba7f": "Question",
+  "495fcf43280549d1": [["provider"], " needs an answer"],
+  "f2491d1cd8ba6272": "The agent needs an answer",
   "2b5e43938bc6c7cf": "Frage ohne Antwort schließen",
   "22fd06b218d9da8a": "Wird gesendet...",
   "90fb00d7799dd2a1": "Senden",
@@ -14137,7 +14141,7 @@
   "8ee720af9d54a762": "Vorschau nicht verfügbar",
   "21143872c444ccc5": "Artefakte konnten nicht geladen werden",
   "8a1f9bbe21d7c3c8": "Zurück",
-  "5eb8c8980296dbfb": "Weiter",
+  "5eb8c8980296dbfb": "Next",
   "c317fa79a76d4963": "Quelltext",
   "552a619e54d5a384": "Keine Artefakte für diese Version",
   "92bb23bf0e906311": ["Dieser Branch ist nicht auf dem Stand von ", ["baseBranch"], "."],
@@ -15862,6 +15866,16 @@
     ]
   ],
   "095a31bac63ac346": "Der Pull Request des Threads kann nicht aktualisiert werden",
+  "14d5921bf9323ba3": "New question",
+  "bbfc65bf01dc22b9": "The agent changed this question. Check it and submit again.",
+  "59cf0440e2e72094": "No open questions",
+  "21d2183258a777db": "When an agent asks a question that does not stop its work, it shows here until you answer it.",
+  "139346939ddb8072": "Updated",
+  "47c77a112e5698f7": "Or type your own answer",
+  "321de757f3cb7b62": "Your own answer",
+  "eb84517c95dccad2": "Submit",
+  "26fd2dba1aa7dec3": "Questions",
+  "05246c2fea83fa32": "Loading questions…",
   "9ac86d9a92dfda2c": "aktuell",
   "bbfee7d6375fc94b": [["position"], " von ", ["count"]],
   "f52752fa2ecef485": "Aktuell",
@@ -21801,6 +21815,16 @@
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "18600b36873c0a35": "T3-Code-Startseite",
+  "8197623b3d491be8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Questions, ", ["count"], " open"],
+        "other": ["Questions, ", ["count"], " open"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21915,6 +21939,16 @@
   "615d2fdc0a93bb24": "Aufgeweckt",
   "3289313a9cc92802": "Fertig",
   "915c92ecde05b381": "Ausstehend",
+  "85f3330bfdb5f354": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open question"],
+        "other": [["count"], " open questions"]
+      }
+    ]
+  ],
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [

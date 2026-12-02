@@ -6498,6 +6498,7 @@
   "6e63446be265174c": "Issue を開く",
   "c239ef746faef305": "他のアプリで T3 Code を使用 (MCP)",
   "c4a57796810f295b": "ワークフローを開く",
+  "6135555f6c4ec20b": "Open questions",
   "cb786d50180baabf": "使用量を開く",
   "43bf8f748f083289": "次のワークスペース領域にフォーカス",
   "b67bb846c01caafa": "前のワークスペース領域にフォーカス",
@@ -9352,6 +9353,9 @@
   "a8175464e9a87042": "その他の承認オプション",
   "6c11f1262e9345cf": "質問とオプションを表示",
   "8d81f55316b149aa": "質問とオプションを非表示",
+  "4664bc74668eba7f": "Question",
+  "495fcf43280549d1": [["provider"], " needs an answer"],
+  "f2491d1cd8ba6272": "The agent needs an answer",
   "2b5e43938bc6c7cf": "回答せずに質問を閉じる",
   "22fd06b218d9da8a": "送信しています...",
   "90fb00d7799dd2a1": "送信",
@@ -13411,7 +13415,7 @@
   "8ee720af9d54a762": "プレビューを表示できません",
   "21143872c444ccc5": "成果物を読み込めませんでした",
   "8a1f9bbe21d7c3c8": "前へ",
-  "5eb8c8980296dbfb": "次へ",
+  "5eb8c8980296dbfb": "Next",
   "c317fa79a76d4963": "ソース",
   "552a619e54d5a384": "このリビジョンに成果物はありません",
   "92bb23bf0e906311": ["このブランチは ", ["baseBranch"], " より古くなっています。"],
@@ -15012,6 +15016,16 @@
     ]
   ],
   "095a31bac63ac346": "スレッドのプルリクエストを更新できません",
+  "14d5921bf9323ba3": "New question",
+  "bbfc65bf01dc22b9": "The agent changed this question. Check it and submit again.",
+  "59cf0440e2e72094": "No open questions",
+  "21d2183258a777db": "When an agent asks a question that does not stop its work, it shows here until you answer it.",
+  "139346939ddb8072": "Updated",
+  "47c77a112e5698f7": "Or type your own answer",
+  "321de757f3cb7b62": "Your own answer",
+  "eb84517c95dccad2": "Submit",
+  "26fd2dba1aa7dec3": "Questions",
+  "05246c2fea83fa32": "Loading questions…",
   "9ac86d9a92dfda2c": "現在",
   "bbfee7d6375fc94b": [["position"], " / ", ["count"]],
   "f52752fa2ecef485": "現在",
@@ -20806,6 +20820,16 @@
   "2fbd421139ce3c29": "戻る",
   "c4828c33d09ed09c": "進む",
   "18600b36873c0a35": "T3 Code ホーム",
+  "8197623b3d491be8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Questions, ", ["count"], " open"],
+        "other": ["Questions, ", ["count"], " open"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -20909,6 +20933,16 @@
   "615d2fdc0a93bb24": "再開",
   "3289313a9cc92802": "完了",
   "915c92ecde05b381": "保留中",
+  "85f3330bfdb5f354": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open question"],
+        "other": [["count"], " open questions"]
+      }
+    ]
+  ],
   "231c9f85d96ddef0": ["課題 ", ["key"], ": ", ["title"], "、", ["state"]],
   "aa39617918698ec0": [
     [
