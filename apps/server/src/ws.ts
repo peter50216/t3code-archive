@@ -171,6 +171,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import * as Questions from "./questions/QuestionsService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1282,6 +1283,8 @@ export const VcsStatusAndWorkspaceWsRpcGroup = pickServerWsRpcGroup(
 );
 
 const TERMINAL_WS_RPC_TAGS = [
+  WS_METHODS.terminalRunCommand,
+  WS_METHODS.terminalStopCommand,
   WS_METHODS.terminalOpen,
   WS_METHODS.terminalAttach,
   WS_METHODS.terminalWrite,
@@ -1293,6 +1296,17 @@ const TERMINAL_WS_RPC_TAGS = [
 ] as const;
 export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
 
+const QUESTIONS_WS_RPC_TAGS = [WS_METHODS.questionsSubscribe] as const;
+export const QuestionsWsRpcGroup = pickServerWsRpcGroup(QUESTIONS_WS_RPC_TAGS);
+export const layerQuestionsWsRpc = QuestionsWsRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const questions = yield* Questions.QuestionsService;
+    return QuestionsWsRpcGroup.of({
+      [WS_METHODS.questionsSubscribe]: () => questions.subscribe(),
+    });
+  }),
+);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
@@ -1300,6 +1314,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...ORCHESTRATION_READ_WS_RPC_TAGS,
   ...ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
+  ...QUESTIONS_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
@@ -1309,6 +1324,7 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_READ_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
+  | (typeof QUESTIONS_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
@@ -3362,6 +3378,7 @@ const layerWsRpc = (
       clientAnalyticsProps,
     }),
     layerVcsStatusAndWorkspaceWsRpc,
+    layerQuestionsWsRpc,
     layerTerminalWsRpc,
     Layer.effectContext(
       Effect.gen(function* () {
