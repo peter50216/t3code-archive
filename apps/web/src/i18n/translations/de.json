@@ -9843,6 +9843,9 @@
     ]
   ],
   "1f7eedafdb6423d7": "Nachricht wird gesendet",
+  "f3922a803ff11d1e": ["Stop ", ["command"]],
+  "62af44725d5afc1a": "Stopping",
+  "96b19e0ed893663d": "Stop",
   "25c5ce0cd564a6eb": [["option"], " an"],
   "e124560813bfaf77": [["option"], " aus"],
   "32cf7644d9c2ba41": "Standard",
