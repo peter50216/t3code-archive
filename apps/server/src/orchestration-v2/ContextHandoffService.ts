@@ -37,6 +37,7 @@ import type {
   ProjectionStoreV2Shape,
   ProviderSwitchHistoryItem,
 } from "./ProjectionStore.ts";
+import { dismissalNoticeStates, replaysDismissalNoticeRow } from "./t3QuestionMessages.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
   "ContextHandoffPrepareError",
@@ -193,6 +194,12 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
     const clearedRunIds = new Set(
       throughRuns.filter((run) => run.ordinal < boundary).map((run) => run.id),
     );
+    // D-25: a fork replays the source's notice rows as the source's own replays do.
+    const dismissed = yield* projectionStore.getThreadRecords(source.thread.id, ["turnItems"], {
+      turnItemTypes: ["user_input_request"],
+      turnItemStatuses: ["cancelled"],
+    });
+    const noticeStates = dismissalNoticeStates(dismissed.turnItems);
     return {
       // Tool rows are hidden only with their run, and no run here is rolled back.
       items: items.filter((item) =>
@@ -200,7 +207,7 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
           ? item.runId === null
             ? boundary === 0
             : !clearedRunIds.has(item.runId)
-          : visible.has(item),
+          : visible.has(item) && replaysDismissalNoticeRow(item, noticeStates),
       ),
       cleared: boundary > 0,
     };

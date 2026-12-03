@@ -77,7 +77,12 @@ import {
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
-import { ASYNC_DISMISS_MESSAGE_PREFIX, t3QuestionDismissedBlock } from "./t3QuestionMessages.ts";
+import {
+  ASYNC_DISMISS_MESSAGE_PREFIX,
+  dismissalNoticeStates,
+  replaysDismissalNoticeRow,
+  t3QuestionDismissedBlock,
+} from "./t3QuestionMessages.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
 import {
@@ -2076,22 +2081,26 @@ export const layer: Layer.Layer<
         !manualResume &&
         run.restartContinuationOfRunId === undefined &&
         !(providerMessage.createdBy === "agent" && providerMessage.creationSource === "provider");
-      const dismissalNotices = !carriesDismissalNotices
-        ? []
-        : yield* projectionStore
-            .getThreadRecords(projection.thread.id, ["turnItems"], {
-              turnItemTypes: ["user_input_request"],
-              turnItemStatuses: ["cancelled"],
-            })
-            .pipe(
-              Effect.map(({ turnItems }) => pendingDismissalNotices(turnItems)),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Could not read pending dismissal notices", {
-                  runId: run.id,
-                  cause,
-                }).pipe(Effect.as([])),
-              ),
-            );
+      // Every start reads the dismissed questions: a replay of earlier runs (the retry and
+      // recovery handoffs below) shows a notice row only in the run that delivered it inline.
+      const dismissedQuestions = yield* projectionStore
+        .getThreadRecords(projection.thread.id, ["turnItems"], {
+          turnItemTypes: ["user_input_request"],
+          turnItemStatuses: ["cancelled"],
+        })
+        .pipe(
+          Effect.map(({ turnItems }) => turnItems),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not read pending dismissal notices", {
+              runId: run.id,
+              cause,
+            }).pipe(Effect.as([])),
+          ),
+        );
+      const dismissalNotices = carriesDismissalNotices
+        ? pendingDismissalNotices(dismissedQuestions)
+        : [];
+      const noticeStates = dismissalNoticeStates(dismissedQuestions);
       const stoppedPullRequestWatches = compactionMessageIds().has(run.userMessageId)
         ? []
         : pendingStoppedPullRequestWatches({
@@ -2303,7 +2312,11 @@ export const layer: Layer.Layer<
                   ...missedRunIds,
                 ])).flatMap((item) => ("skipped" in item ? [] : [item]));
           const missedItems = missedHistory.filter(
-            (item) => !isCovered(item) && ("unread" in item || historicalMessage(item) !== null),
+            (item) =>
+              !isCovered(item) &&
+              ("unread" in item ||
+                (historicalMessage(item) !== null &&
+                  replaysDismissalNoticeRow(item, noticeStates))),
           );
           // The resume fallback summary already covers every earlier run in order. A
           // retry copy after it would rank older missed requests as the newest history.
@@ -2397,7 +2410,12 @@ export const layer: Layer.Layer<
               (yield* projectionStore.getProviderSwitchHistory(input.threadId, [
                 ...includedRunIds,
                 ...(boundary === 0 ? [null] : []),
-              ])).flatMap((item) => ("skipped" in item ? [] : [item])),
+              ])).flatMap((item) =>
+                "skipped" in item ||
+                (!("unread" in item) && !replaysDismissalNoticeRow(item, noticeStates))
+                  ? []
+                  : [item],
+              ),
             ),
           ];
           // Rolling back every earlier run (editing the only message) leaves nothing to carry
