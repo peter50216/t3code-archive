@@ -8951,6 +8951,10 @@
   "c49b9856256d0529": "Wątek nie powiódł się",
   "3cfff9baf0809826": "Prośba gościa",
   "fdfb7966ab932a7c": "Wymagane dane",
+  "23f0d0eecca1faff": "Could not reach the environment to set up alerts.",
+  "7ac028cc345a9d58": "This browser did not return a push subscription.",
+  "f826aabe06441866": "The environment did not accept this browser for alerts.",
+  "2f59bc2c73386c16": "Allow notifications for this site in your browser settings, then try again.",
   "c14ef1651db95d7f": "Otwórz wątek",
   "70bdebaa3d291d3b": "Wątek niedostępny",
   "f3de0e2fedbaace6": "Nie udało się wczytać tego wątku",
@@ -19641,6 +19645,8 @@
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",
   "9ee6f063bf6f5ed6": "Zezwól na powiadomienia w ustawieniach przeglądarki lub systemu, a potem wybierz tę opcję ponownie. Sam dźwięk nadal jest dostępny.",
   "492e983fffbd2d95": "Powiadomienia wątków",
+  "1615b5b7c2796c7a": "System alerts on this device even while T3 Code is closed or in the background. Alerts come from this environment only.",
+  "8e4fdcc5590d7aff": "Background notifications",
   "6fecb28c9edcca49": ["Żądanie manifestu licencji nie powiodło się ze statusem ", ["status"], "."],
   "3da7bd7eaf07f4f9": "Nie udało się wczytać manifestu licencji.",
   "fde6363e9a175991": "Wczytywanie manifestu licencji trwało zbyt długo.",
@@ -25966,5 +25972,6 @@
   "c92bbabf1eecd3d7": "Prośby o dołączenie do T3 Connect",
   "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
   "01a419e11bbdf6df": "Dodaj maszynę",
-  "db97f5806fa2df30": "Zgłoszona nazwa"
+  "db97f5806fa2df30": "Zgłoszona nazwa",
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
 }

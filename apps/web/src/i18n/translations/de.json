@@ -8234,6 +8234,10 @@
   "c49b9856256d0529": "Thread fehlgeschlagen",
   "3cfff9baf0809826": "Gastanfrage",
   "fdfb7966ab932a7c": "Eingabe nötig",
+  "23f0d0eecca1faff": "Could not reach the environment to set up alerts.",
+  "7ac028cc345a9d58": "This browser did not return a push subscription.",
+  "f826aabe06441866": "The environment did not accept this browser for alerts.",
+  "2f59bc2c73386c16": "Allow notifications for this site in your browser settings, then try again.",
   "c14ef1651db95d7f": "Thread öffnen",
   "70bdebaa3d291d3b": "Thread nicht verfügbar",
   "f3de0e2fedbaace6": "Dieser Thread konnte nicht geladen werden",
@@ -18241,6 +18245,8 @@
   "ef17f1556922239b": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",
   "9ee6f063bf6f5ed6": "Erlaube Benachrichtigungen in deinen Browser- oder Systemeinstellungen und wähle diese Option dann erneut. Nur Ton ist weiterhin verfügbar.",
   "492e983fffbd2d95": "Thread-Benachrichtigungen",
+  "1615b5b7c2796c7a": "System alerts on this device even while T3 Code is closed or in the background. Alerts come from this environment only.",
+  "8e4fdcc5590d7aff": "Background notifications",
   "6fecb28c9edcca49": [
     "Die Anfrage für das Lizenzmanifest ist mit Status ",
     ["status"],
@@ -24311,5 +24317,6 @@
   "c92bbabf1eecd3d7": "Beitrittsanfragen für T3 Connect",
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
-  "db97f5806fa2df30": "Gemeldeter Name"
+  "db97f5806fa2df30": "Gemeldeter Name",
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
 }

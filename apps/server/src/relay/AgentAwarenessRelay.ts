@@ -75,7 +75,7 @@ function eventThreadId(event: OrchestrationV2DomainEvent): ThreadId {
   return event.threadId;
 }
 
-function shouldPublishAgentAwarenessEvent(
+export function shouldPublishAgentAwarenessEvent(
   event: OrchestrationV2DomainEvent,
   foreground: boolean,
 ): boolean {
@@ -334,7 +334,7 @@ interface SubagentWait extends SubagentRequestAwareness {
   readonly child: WaitingChild;
 }
 
-const waitingUser = (thread: AgentAwarenessThread | null) =>
+export const waitingUser = (thread: AgentAwarenessThread | null) =>
   thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
@@ -397,7 +397,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
 }
 
 // Checked at completion time, so a completion processed after the wake stays silent too.
-function snoozedCompletion(
+export function snoozedCompletion(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
 ): boolean {

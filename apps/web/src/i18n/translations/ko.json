@@ -7679,6 +7679,10 @@
   "c49b9856256d0529": "스레드 실패",
   "3cfff9baf0809826": "게스트 요청",
   "fdfb7966ab932a7c": "입력 필요",
+  "23f0d0eecca1faff": "Could not reach the environment to set up alerts.",
+  "7ac028cc345a9d58": "This browser did not return a push subscription.",
+  "f826aabe06441866": "The environment did not accept this browser for alerts.",
+  "2f59bc2c73386c16": "Allow notifications for this site in your browser settings, then try again.",
   "c14ef1651db95d7f": "스레드 열기",
   "70bdebaa3d291d3b": "스레드를 사용할 수 없음",
   "f3de0e2fedbaace6": "이 스레드를 불러올 수 없습니다",
@@ -17198,6 +17202,8 @@
   "ef17f1556922239b": "이 브라우저에서는 알림을 사용할 수 없습니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
   "9ee6f063bf6f5ed6": "브라우저 또는 시스템 설정에서 알림을 허용한 뒤 이 옵션을 다시 선택하세요. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
   "492e983fffbd2d95": "스레드 알림",
+  "1615b5b7c2796c7a": "System alerts on this device even while T3 Code is closed or in the background. Alerts come from this environment only.",
+  "8e4fdcc5590d7aff": "Background notifications",
   "6fecb28c9edcca49": ["라이선스 매니페스트 요청이 ", ["status"], " 상태로 실패했습니다."],
   "3da7bd7eaf07f4f9": "라이선스 매니페스트를 불러올 수 없습니다.",
   "fde6363e9a175991": "라이선스 매니페스트를 불러오는 데 너무 오래 걸렸습니다.",
@@ -23013,5 +23019,6 @@
   "c92bbabf1eecd3d7": "T3 Connect 참여 요청",
   "af82430ae1f4707a": "기기가 참여를 요청하면 알림을 표시합니다. 알림을 닫거나 요청을 거부하면 24시간 동안 새 알림이 표시되지 않습니다.",
   "01a419e11bbdf6df": "기기 추가",
-  "db97f5806fa2df30": "기기에서 알린 이름"
+  "db97f5806fa2df30": "기기에서 알린 이름",
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
 }

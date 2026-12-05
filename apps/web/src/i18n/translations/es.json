@@ -8171,6 +8171,10 @@
   "c49b9856256d0529": "El hilo falló",
   "3cfff9baf0809826": "Solicitud de invitado",
   "fdfb7966ab932a7c": "Se necesita una respuesta",
+  "23f0d0eecca1faff": "Could not reach the environment to set up alerts.",
+  "7ac028cc345a9d58": "This browser did not return a push subscription.",
+  "f826aabe06441866": "The environment did not accept this browser for alerts.",
+  "2f59bc2c73386c16": "Allow notifications for this site in your browser settings, then try again.",
   "c14ef1651db95d7f": "Abrir hilo",
   "70bdebaa3d291d3b": "Hilo no disponible",
   "f3de0e2fedbaace6": "No se pudo cargar este hilo",
@@ -18160,6 +18164,8 @@
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
   "9ee6f063bf6f5ed6": "Permite las notificaciones en los ajustes del navegador o del sistema y vuelve a elegir esta opción. Solo sonido sigue disponible.",
   "492e983fffbd2d95": "Notificaciones de hilos",
+  "1615b5b7c2796c7a": "System alerts on this device even while T3 Code is closed or in the background. Alerts come from this environment only.",
+  "8e4fdcc5590d7aff": "Background notifications",
   "6fecb28c9edcca49": [
     "La solicitud del manifiesto de licencias falló con el estado ",
     ["status"],
@@ -24247,5 +24253,6 @@
   "c92bbabf1eecd3d7": "Solicitudes de acceso a T3 Connect",
   "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
   "01a419e11bbdf6df": "Añadir máquina",
-  "db97f5806fa2df30": "Nombre declarado"
+  "db97f5806fa2df30": "Nombre declarado",
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
 }

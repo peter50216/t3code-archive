@@ -7785,6 +7785,10 @@
   "c49b9856256d0529": "スレッドが失敗しました",
   "3cfff9baf0809826": "ゲストのリクエスト",
   "fdfb7966ab932a7c": "入力が必要です",
+  "23f0d0eecca1faff": "Could not reach the environment to set up alerts.",
+  "7ac028cc345a9d58": "This browser did not return a push subscription.",
+  "f826aabe06441866": "The environment did not accept this browser for alerts.",
+  "2f59bc2c73386c16": "Allow notifications for this site in your browser settings, then try again.",
   "c14ef1651db95d7f": "スレッドを開く",
   "70bdebaa3d291d3b": "スレッドを利用できません",
   "f3de0e2fedbaace6": "このスレッドを読み込めませんでした",
@@ -17296,6 +17300,8 @@
   "ef17f1556922239b": "このブラウザーでは通知を利用できません。「サウンドのみ」は引き続き使用できます。",
   "9ee6f063bf6f5ed6": "ブラウザーまたはシステムの設定で通知を許可してから、このオプションをもう一度選択してください。「サウンドのみ」は引き続き使用できます。",
   "492e983fffbd2d95": "スレッドの通知",
+  "1615b5b7c2796c7a": "System alerts on this device even while T3 Code is closed or in the background. Alerts come from this environment only.",
+  "8e4fdcc5590d7aff": "Background notifications",
   "6fecb28c9edcca49": [
     "ライセンスマニフェストのリクエストがステータス ",
     ["status"],
@@ -23177,5 +23183,6 @@
   "c92bbabf1eecd3d7": "T3 Connect への参加リクエスト",
   "af82430ae1f4707a": "マシンから参加リクエストが届いたときに通知します。通知を閉じるかリクエストを拒否すると、24 時間は新しい通知が表示されません。",
   "01a419e11bbdf6df": "マシンを追加",
-  "db97f5806fa2df30": "自己申告の名前"
+  "db97f5806fa2df30": "自己申告の名前",
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
 }
