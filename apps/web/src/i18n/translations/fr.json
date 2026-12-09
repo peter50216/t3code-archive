@@ -6027,6 +6027,7 @@
   "5f92fd5ae0997594": "Lire les transferts de fil",
   "51dba0dc3fafe4af": "Organiser un fil",
   "aabc7679b1936396": "Mettre à jour les métadonnées d’un fil T3",
+  "8afd57466882d2e3": "Choisir le revset du fil",
   "bfe15d7f26aa7012": "Lister les branches de l’espace de travail",
   "509b376752a0aaac": "Lister les onglets d’aperçu",
   "289a225a6b746ff3": "Fermer un onglet d’aperçu",
@@ -6684,6 +6685,8 @@
     ]
   ],
   "cfda2965d282afc2": ["Branche : ", ["branch"]],
+  "1b6e59c999975d61": "Choisir un revset...",
+  "7ae122820e7093a3": "Modifier le revset...",
   "56e37d3423dd9ed7": [
     "Créer la ref « ",
     {
@@ -7098,6 +7101,7 @@
   "db284bdce8444503": "Réduire le diff",
   "7dab178ea6843399": "Automatique",
   "6e8e98131150825a": ["Commit ", ["sha"]],
+  "3084fd3b8658047f": "Copie de travail",
   "dd2bf8db8f44ab76": "Locales",
   "bdad1a43dd00bd8f": "Modifications",
   "47e42af053fd291e": ["Tour ", ["count"]],
@@ -7106,6 +7110,7 @@
   "44ef16f15cee8fc2": "Dossier du projet",
   "e1672565cc9545a3": "Chargement du diff de l’appel d’outil...",
   "fe4b289ff5686116": "Chargement du diff du point de contrôle...",
+  "51b9d7f73d56561e": "Chargement du revset...",
   "8fa199f02cb1cd36": "Chargement des modifications non commitées...",
   "77db329b7ed9ed27": "Chargement du commit...",
   "3f0383fb3807f7e0": "Chargement des modifications...",
@@ -7184,7 +7189,9 @@
   "5b7b7366f302e12a": "Redimensionner les fichiers modifiés",
   "9223c987b1aa4fd1": ["Fichiers : ", ["section"]],
   "3e9ddb26c2c59bcc": "Modifications",
+  "d5da364f3ffb7fa7": "Copie de travail",
   "d293587abc871e7c": "Locales",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "Dernier tour",
   "c35ff689e28afdcf": "Tour",
   "82a4da72cb6480e3": [
@@ -7451,6 +7458,7 @@
     ["remote"],
     " » est configuré. Faites un commit et poussez-le pour partager votre code."
   ],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["vs ", ["ref"]],
   "9ca614fdc51fd59d": "Cette connexion ne peut pas modifier la gestion de versions.",
   "dd20b2bcee55a644": "Cette action est actuellement indisponible.",
@@ -23819,6 +23827,12 @@
   "d1f5354a78226035": "Ce fil est dans sa propre fenêtre",
   "8f854df0cff4fba4": "Ramener ici",
   "42b160509203f90d": "Afficher la fenêtre",
+  "ec72af166cb107d4": "Saisissez un revset qui ne commence pas par un tiret.",
+  "fa681d9f8f40db46": "Revset du fil",
+  "edb93f51516f6faa": "Les révisions jj qui contiennent le travail de ce fil. Modifications les affiche en un seul diff, donc un fil dans un megamerge ne montre que sa propre pile.",
+  "787c944b457608b6": "Demander à l'agent",
+  "d01447e52d9eff95": "Effacer",
+  "19cfb08bc05e2678": "Enregistrer",
   "4e4aef4304d3d46b": "Revenir à la fenêtre principale",
   "fdce7a834dd0dc4e": "Détacher dans une fenêtre",
   "1fc9a5b50f2757e7": "Impossible d’ouvrir la fenêtre du fil",
@@ -24362,5 +24376,7 @@
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
   "db97f5806fa2df30": "Nom déclaré",
-  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
+  "95a7984d464b77af": "Jujutsu enregistre votre travail au fil de l’eau, il n’y a donc rien à committer.",
+  "8575122af5ae3b9d": "Créez un bookmark jj pour pousser."
 }

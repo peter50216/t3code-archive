@@ -6004,6 +6004,7 @@
   "5f92fd5ae0997594": "Ler transferências de threads",
   "51dba0dc3fafe4af": "Organizar uma thread",
   "aabc7679b1936396": "Atualizar os metadados da thread do T3",
+  "8afd57466882d2e3": "Escolher o revset do thread",
   "bfe15d7f26aa7012": "Listar os branches do workspace",
   "509b376752a0aaac": "Listar as abas de pré-visualização",
   "289a225a6b746ff3": "Fechar uma aba de pré-visualização",
@@ -6643,6 +6644,8 @@
     ]
   ],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
+  "1b6e59c999975d61": "Escolher revset...",
+  "7ae122820e7093a3": "Editar revset...",
   "56e37d3423dd9ed7": [
     "Criar nova ref \"",
     {
@@ -7052,6 +7055,7 @@
   "db284bdce8444503": "Recolher diff",
   "7dab178ea6843399": "Automático",
   "6e8e98131150825a": ["Commit ", ["sha"]],
+  "3084fd3b8658047f": "Cópia de trabalho",
   "dd2bf8db8f44ab76": "Sem commit",
   "bdad1a43dd00bd8f": "Alterações",
   "47e42af053fd291e": ["Turno ", ["count"]],
@@ -7060,6 +7064,7 @@
   "44ef16f15cee8fc2": "Pasta do projeto",
   "e1672565cc9545a3": "Carregando o diff da chamada de ferramenta...",
   "fe4b289ff5686116": "Carregando o diff do checkpoint...",
+  "51b9d7f73d56561e": "Carregando revset...",
   "8fa199f02cb1cd36": "Carregando alterações sem commit...",
   "77db329b7ed9ed27": "Carregando commit...",
   "3f0383fb3807f7e0": "Carregando alterações...",
@@ -7138,7 +7143,9 @@
   "5b7b7366f302e12a": "Redimensionar arquivos de Alterações",
   "9223c987b1aa4fd1": ["Arquivos de ", ["section"]],
   "3e9ddb26c2c59bcc": "Alterações",
+  "d5da364f3ffb7fa7": "Cópia de trabalho",
   "d293587abc871e7c": "Sem commit",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "Último turno",
   "c35ff689e28afdcf": "Turno",
   "82a4da72cb6480e3": [
@@ -7404,6 +7411,7 @@
     ["remote"],
     "\" está configurado. Faça um commit e um push para compartilhar seu código."
   ],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["vs ", ["ref"]],
   "9ca614fdc51fd59d": "Esta conexão não pode alterar o controle de versão.",
   "dd20b2bcee55a644": "Esta ação não está disponível no momento.",
@@ -23720,6 +23728,12 @@
   "d1f5354a78226035": "Esta thread está em sua própria janela",
   "8f854df0cff4fba4": "Trazer de volta para cá",
   "42b160509203f90d": "Mostrar janela",
+  "ec72af166cb107d4": "Digite um revset que não comece com hífen.",
+  "fa681d9f8f40db46": "Revset do thread",
+  "edb93f51516f6faa": "As revisões do jj que contêm o trabalho deste thread. Alterações as mostra como um único diff, então um thread em um megamerge mostra só a própria pilha.",
+  "787c944b457608b6": "Pedir ao agente",
+  "d01447e52d9eff95": "Limpar",
+  "19cfb08bc05e2678": "Salvar",
   "4e4aef4304d3d46b": "Voltar para a janela principal",
   "fdce7a834dd0dc4e": "Abrir em janela separada",
   "1fc9a5b50f2757e7": "Não foi possível abrir a janela da thread",
@@ -24263,5 +24277,7 @@
   "af82430ae1f4707a": "Mostrar uma notificação quando uma máquina solicitar acesso. Dispensar a notificação ou rejeitar a solicitação silencia novas notificações por 24 horas.",
   "01a419e11bbdf6df": "Adicionar máquina",
   "db97f5806fa2df30": "Nome informado",
-  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
+  "95a7984d464b77af": "O Jujutsu registra seu trabalho conforme você avança, então não há nada para commitar.",
+  "8575122af5ae3b9d": "Crie um bookmark do jj para fazer push."
 }

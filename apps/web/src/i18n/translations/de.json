@@ -6059,6 +6059,7 @@
   "5f92fd5ae0997594": "Thread-Übertragungen lesen",
   "51dba0dc3fafe4af": "Thread organisieren",
   "aabc7679b1936396": "Metadaten des T3-Threads aktualisieren",
+  "8afd57466882d2e3": "Revset des Threads wählen",
   "bfe15d7f26aa7012": "Branches des Arbeitsbereichs auflisten",
   "509b376752a0aaac": "Vorschau-Tabs auflisten",
   "289a225a6b746ff3": "Vorschau-Tab schließen",
@@ -6710,6 +6711,8 @@
     ]
   ],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
+  "1b6e59c999975d61": "Revset wählen...",
+  "7ae122820e7093a3": "Revset bearbeiten...",
   "56e37d3423dd9ed7": [
     "Neue Ref „",
     {
@@ -7125,6 +7128,7 @@
   "db284bdce8444503": "Diff einklappen",
   "7dab178ea6843399": "Automatisch",
   "6e8e98131150825a": ["Commit ", ["sha"]],
+  "3084fd3b8658047f": "Arbeitskopie",
   "dd2bf8db8f44ab76": "Lokal",
   "bdad1a43dd00bd8f": "Änderungen",
   "47e42af053fd291e": ["Runde ", ["count"]],
@@ -7133,6 +7137,7 @@
   "44ef16f15cee8fc2": "Projektordner",
   "e1672565cc9545a3": "Diff des Tool-Aufrufs wird geladen...",
   "fe4b289ff5686116": "Checkpoint-Diff wird geladen...",
+  "51b9d7f73d56561e": "Revset wird geladen...",
   "8fa199f02cb1cd36": "Nicht committete Änderungen werden geladen...",
   "77db329b7ed9ed27": "Commit wird geladen...",
   "3f0383fb3807f7e0": "Änderungen werden geladen...",
@@ -7211,7 +7216,9 @@
   "5b7b7366f302e12a": "Größe der Änderungsdateien anpassen",
   "9223c987b1aa4fd1": ["Dateien: ", ["section"]],
   "3e9ddb26c2c59bcc": "Änderungen",
+  "d5da364f3ffb7fa7": "Arbeitskopie",
   "d293587abc871e7c": "Lokal",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "Letzte Runde",
   "c35ff689e28afdcf": "Runde",
   "82a4da72cb6480e3": [
@@ -7474,6 +7481,7 @@
     ["remote"],
     "“ ist eingerichtet. Erstelle einen Commit und pushe ihn, um deinen Code zu teilen."
   ],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["vs. ", ["ref"]],
   "9ca614fdc51fd59d": "Diese Verbindung kann die Versionskontrolle nicht ändern.",
   "dd20b2bcee55a644": "Diese Aktion ist derzeit nicht verfügbar.",
@@ -23780,6 +23788,12 @@
   "d1f5354a78226035": "Dieser Thread ist in einem eigenen Fenster",
   "8f854df0cff4fba4": "Hierher zurückholen",
   "42b160509203f90d": "Fenster anzeigen",
+  "ec72af166cb107d4": "Gib ein Revset ein, das nicht mit einem Bindestrich beginnt.",
+  "fa681d9f8f40db46": "Revset des Threads",
+  "edb93f51516f6faa": "Die jj-Revisionen mit der Arbeit dieses Threads. Änderungen zeigt sie als einen Diff, sodass ein Thread in einem Megamerge nur seinen eigenen Stack zeigt.",
+  "787c944b457608b6": "Agent fragen",
+  "d01447e52d9eff95": "Entfernen",
+  "19cfb08bc05e2678": "Speichern",
   "4e4aef4304d3d46b": "Zurück zum Hauptfenster",
   "fdce7a834dd0dc4e": "In eigenem Fenster öffnen",
   "1fc9a5b50f2757e7": "Das Thread-Fenster konnte nicht geöffnet werden",
@@ -24318,5 +24332,7 @@
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
   "db97f5806fa2df30": "Gemeldeter Name",
-  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
+  "95a7984d464b77af": "Jujutsu zeichnet deine Arbeit laufend auf, daher gibt es nichts zu committen.",
+  "8575122af5ae3b9d": "Erstelle ein jj-Bookmark, um zu pushen."
 }

@@ -5899,6 +5899,7 @@
   "5f92fd5ae0997594": "Read thread transfers",
   "51dba0dc3fafe4af": "Organize a thread",
   "aabc7679b1936396": "Update T3 thread metadata",
+  "8afd57466882d2e3": "Choose the thread's revset",
   "bfe15d7f26aa7012": "List workspace branches",
   "509b376752a0aaac": "List preview tabs",
   "289a225a6b746ff3": "Close a preview tab",
@@ -6513,6 +6514,8 @@
     ]
   ],
   "cfda2965d282afc2": ["Branch: ", ["branch"]],
+  "1b6e59c999975d61": "Choose revset...",
+  "7ae122820e7093a3": "Edit revset...",
   "56e37d3423dd9ed7": [
     "Create new ref \"",
     {
@@ -6916,6 +6919,7 @@
   "db284bdce8444503": "Collapse diff",
   "7dab178ea6843399": "Automatic",
   "6e8e98131150825a": ["Commit ", ["sha"]],
+  "3084fd3b8658047f": "Working copy",
   "dd2bf8db8f44ab76": "Uncommitted",
   "bdad1a43dd00bd8f": "Changes",
   "47e42af053fd291e": ["Turn ", ["count"]],
@@ -6924,6 +6928,7 @@
   "44ef16f15cee8fc2": "Project folder",
   "e1672565cc9545a3": "Loading tool call diff...",
   "fe4b289ff5686116": "Loading checkpoint diff...",
+  "51b9d7f73d56561e": "Loading revset...",
   "8fa199f02cb1cd36": "Loading uncommitted changes...",
   "77db329b7ed9ed27": "Loading commit...",
   "3f0383fb3807f7e0": "Loading changes...",
@@ -7002,7 +7007,9 @@
   "5b7b7366f302e12a": "Resize Changes files",
   "9223c987b1aa4fd1": [["section"], " files"],
   "3e9ddb26c2c59bcc": "Changes",
+  "d5da364f3ffb7fa7": "Working copy",
   "d293587abc871e7c": "Uncommitted",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "Latest turn",
   "c35ff689e28afdcf": "Turn",
   "82a4da72cb6480e3": [
@@ -7269,6 +7276,7 @@
     ["remote"],
     "\" is set up. Make a commit and push it to share your code."
   ],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["vs ", ["ref"]],
   "9ca614fdc51fd59d": "This connection cannot change source control.",
   "dd20b2bcee55a644": "This action is currently unavailable.",
@@ -23414,6 +23422,12 @@
   "d1f5354a78226035": "This thread is in its own window",
   "8f854df0cff4fba4": "Bring back here",
   "42b160509203f90d": "Show window",
+  "ec72af166cb107d4": "Enter a revset that does not start with a dash.",
+  "fa681d9f8f40db46": "Thread revset",
+  "edb93f51516f6faa": "The jj revisions that hold this thread's work. Changes shows them as one diff, so a thread in a megamerge shows only its own stack.",
+  "787c944b457608b6": "Ask the agent",
+  "d01447e52d9eff95": "Clear",
+  "19cfb08bc05e2678": "Save",
   "4e4aef4304d3d46b": "Return to main window",
   "fdce7a834dd0dc4e": "Pop out into window",
   "1fc9a5b50f2757e7": "Could not open the thread window",
@@ -23947,5 +23961,6 @@
   "c92bbabf1eecd3d7": "T3 Connect join requests",
   "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
   "01a419e11bbdf6df": "Add machine",
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
   "db97f5806fa2df30": "Reported name"
 }

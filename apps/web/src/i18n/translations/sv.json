@@ -5969,6 +5969,7 @@
   "5f92fd5ae0997594": "Läs trådöverföringar",
   "51dba0dc3fafe4af": "Organisera en tråd",
   "aabc7679b1936396": "Uppdatera T3-trådens metadata",
+  "8afd57466882d2e3": "Välj trådens revset",
   "bfe15d7f26aa7012": "Lista arbetsytans grenar",
   "509b376752a0aaac": "Lista förhandsvisningsflikar",
   "289a225a6b746ff3": "Stäng en förhandsvisningsflik",
@@ -6586,6 +6587,8 @@
     ]
   ],
   "cfda2965d282afc2": ["Gren: ", ["branch"]],
+  "1b6e59c999975d61": "Välj revset...",
+  "7ae122820e7093a3": "Redigera revset...",
   "56e37d3423dd9ed7": [
     "Skapa ny ref ”",
     {
@@ -6989,6 +6992,7 @@
   "db284bdce8444503": "Fäll ihop diff",
   "7dab178ea6843399": "Automatisk",
   "6e8e98131150825a": ["Commit ", ["sha"]],
+  "3084fd3b8658047f": "Arbetskopia",
   "dd2bf8db8f44ab76": "Ej committat",
   "bdad1a43dd00bd8f": "Ändringar",
   "47e42af053fd291e": ["Omgång ", ["count"]],
@@ -6997,6 +7001,7 @@
   "44ef16f15cee8fc2": "Projektmapp",
   "e1672565cc9545a3": "Läser in diff för verktygsanropet...",
   "fe4b289ff5686116": "Läser in diff för kontrollpunkten...",
+  "51b9d7f73d56561e": "Läser in revset...",
   "8fa199f02cb1cd36": "Läser in ej committade ändringar...",
   "77db329b7ed9ed27": "Läser in commit...",
   "3f0383fb3807f7e0": "Läser in ändringar...",
@@ -7075,7 +7080,9 @@
   "5b7b7366f302e12a": "Ändra storlek på ändrade filer",
   "9223c987b1aa4fd1": [["section"], "-filer"],
   "3e9ddb26c2c59bcc": "Ändringar",
+  "d5da364f3ffb7fa7": "Arbetskopia",
   "d293587abc871e7c": "Ej committat",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "Senaste omgången",
   "c35ff689e28afdcf": "Omgång",
   "82a4da72cb6480e3": [
@@ -7342,6 +7349,7 @@
     ["remote"],
     "” är konfigurerad. Gör en commit och pusha den för att dela din kod."
   ],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["mot ", ["ref"]],
   "9ca614fdc51fd59d": "Den här anslutningen kan inte ändra versionshantering.",
   "dd20b2bcee55a644": "Den här åtgärden är inte tillgänglig just nu.",
@@ -23548,6 +23556,12 @@
   "d1f5354a78226035": "Den här tråden är i ett eget fönster",
   "8f854df0cff4fba4": "Hämta tillbaka hit",
   "42b160509203f90d": "Visa fönster",
+  "ec72af166cb107d4": "Ange en revset som inte börjar med ett bindestreck.",
+  "fa681d9f8f40db46": "Trådens revset",
+  "edb93f51516f6faa": "De jj-revisioner som innehåller trådens arbete. Ändringar visar dem som en diff, så en tråd i en megamerge visar bara sin egen stack.",
+  "787c944b457608b6": "Fråga agenten",
+  "d01447e52d9eff95": "Rensa",
+  "19cfb08bc05e2678": "Spara",
   "4e4aef4304d3d46b": "Återgå till huvudfönstret",
   "fdce7a834dd0dc4e": "Öppna i eget fönster",
   "1fc9a5b50f2757e7": "Det gick inte att öppna trådfönstret",
@@ -24087,5 +24101,7 @@
   "af82430ae1f4707a": "Visa en avisering när en maskin vill ansluta. Om du stänger aviseringen eller avslår förfrågan tystas nya aviseringar i 24 timmar.",
   "01a419e11bbdf6df": "Lägg till maskin",
   "db97f5806fa2df30": "Rapporterat namn",
-  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
+  "95a7984d464b77af": "Jujutsu sparar ditt arbete löpande, så det finns inget att committa.",
+  "8575122af5ae3b9d": "Skapa ett jj-bokmärke för att pusha."
 }

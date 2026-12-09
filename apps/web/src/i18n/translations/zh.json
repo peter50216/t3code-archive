@@ -5454,6 +5454,7 @@
   "5f92fd5ae0997594": "读取会话传输",
   "51dba0dc3fafe4af": "整理会话",
   "aabc7679b1936396": "更新 T3 会话元数据",
+  "8afd57466882d2e3": "Choose the thread's revset",
   "bfe15d7f26aa7012": "列出工作区分支",
   "509b376752a0aaac": "列出预览标签页",
   "289a225a6b746ff3": "关闭预览标签页",
@@ -6021,6 +6022,8 @@
     ]
   ],
   "cfda2965d282afc2": ["分支：", ["branch"]],
+  "1b6e59c999975d61": "Choose revset...",
+  "7ae122820e7093a3": "Edit revset...",
   "56e37d3423dd9ed7": [
     "创建新引用“",
     {
@@ -6422,6 +6425,7 @@
   "db284bdce8444503": "折叠差异",
   "7dab178ea6843399": "自动",
   "6e8e98131150825a": ["提交 ", ["sha"]],
+  "3084fd3b8658047f": "Working copy",
   "dd2bf8db8f44ab76": "未提交的更改",
   "bdad1a43dd00bd8f": "更改",
   "47e42af053fd291e": ["第 ", ["count"], " 轮"],
@@ -6430,6 +6434,7 @@
   "44ef16f15cee8fc2": "项目文件夹",
   "e1672565cc9545a3": "正在加载工具调用差异…",
   "fe4b289ff5686116": "正在加载检查点差异…",
+  "51b9d7f73d56561e": "Loading revset...",
   "8fa199f02cb1cd36": "正在加载未提交的更改…",
   "77db329b7ed9ed27": "正在加载提交…",
   "3f0383fb3807f7e0": "正在加载更改…",
@@ -6505,7 +6510,9 @@
   "5b7b7366f302e12a": "调整“更改”文件区的宽度",
   "9223c987b1aa4fd1": [["section"], " 文件"],
   "3e9ddb26c2c59bcc": "更改",
+  "d5da364f3ffb7fa7": "Working copy",
   "d293587abc871e7c": "未提交的更改",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "最近一轮",
   "c35ff689e28afdcf": "轮次",
   "82a4da72cb6480e3": [
@@ -6769,6 +6776,7 @@
   "ff0d4c73e81f7e0e": "已创建仓库",
   "f307cbaa3fb7f248": [["branch"], " 已上线到 ", ["provider"], "。"],
   "61628abb64ba45de": ["已设置远端 “", ["remote"], "”。提交并推送即可分享你的代码。"],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["对比 ", ["ref"]],
   "9ca614fdc51fd59d": "此连接无法更改版本控制。",
   "dd20b2bcee55a644": "此操作当前不可用。",
@@ -22119,6 +22127,12 @@
   "d1f5354a78226035": "此会话已在独立窗口中打开",
   "8f854df0cff4fba4": "移回此处",
   "42b160509203f90d": "显示窗口",
+  "ec72af166cb107d4": "Enter a revset that does not start with a dash.",
+  "fa681d9f8f40db46": "Thread revset",
+  "edb93f51516f6faa": "The jj revisions that hold this thread's work. Changes shows them as one diff, so a thread in a megamerge shows only its own stack.",
+  "787c944b457608b6": "Ask the agent",
+  "d01447e52d9eff95": "Clear",
+  "19cfb08bc05e2678": "Save",
   "4e4aef4304d3d46b": "返回主窗口",
   "fdce7a834dd0dc4e": "弹出到独立窗口",
   "1fc9a5b50f2757e7": "无法打开会话窗口",
@@ -22635,5 +22649,7 @@
   "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
   "01a419e11bbdf6df": "添加计算机",
   "db97f5806fa2df30": "设备自报名称",
-  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
+  "95a7984d464b77af": "Jujutsu records your work as you go, so there is nothing to commit.",
+  "8575122af5ae3b9d": "Create a jj bookmark to push."
 }

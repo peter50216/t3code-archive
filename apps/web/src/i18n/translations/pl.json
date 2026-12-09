@@ -6715,6 +6715,7 @@
   "5f92fd5ae0997594": "Przeczytaj transfery wątków",
   "51dba0dc3fafe4af": "Zorganizuj wątek",
   "aabc7679b1936396": "Zaktualizuj metadane wątku T3",
+  "8afd57466882d2e3": "Wybierz revset wątku",
   "bfe15d7f26aa7012": "Wyświetl listę gałęzi workspace",
   "509b376752a0aaac": "Wyświetl listę kart podglądu",
   "289a225a6b746ff3": "Zamknij kartę podglądu",
@@ -7379,6 +7380,8 @@
     ]
   ],
   "cfda2965d282afc2": ["Gałąź: ", ["branch"]],
+  "1b6e59c999975d61": "Wybierz revset...",
+  "7ae122820e7093a3": "Edytuj revset...",
   "56e37d3423dd9ed7": [
     "Utwórz nową referencję \"",
     {
@@ -7799,6 +7802,7 @@
   "db284bdce8444503": "Zwiń diff",
   "7dab178ea6843399": "Automatycznie",
   "6e8e98131150825a": ["Commit ", ["sha"]],
+  "3084fd3b8658047f": "Kopia robocza",
   "dd2bf8db8f44ab76": "Niezcommitowane",
   "bdad1a43dd00bd8f": "Zmiany",
   "47e42af053fd291e": ["Tura ", ["count"]],
@@ -7807,6 +7811,7 @@
   "44ef16f15cee8fc2": "Folder projektu",
   "e1672565cc9545a3": "Wczytywanie diff wywołania narzędzia...",
   "fe4b289ff5686116": "Wczytywanie diff punktu kontrolnego...",
+  "51b9d7f73d56561e": "Wczytywanie revsetu...",
   "8fa199f02cb1cd36": "Wczytywanie niezcommitowanych zmian...",
   "77db329b7ed9ed27": "Wczytywanie commita...",
   "3f0383fb3807f7e0": "Wczytywanie zmian...",
@@ -7891,7 +7896,9 @@
   "5b7b7366f302e12a": "Zmień rozmiar listy plików zmian",
   "9223c987b1aa4fd1": [["section"], ": pliki"],
   "3e9ddb26c2c59bcc": "Zmiany",
+  "d5da364f3ffb7fa7": "Kopia robocza",
   "d293587abc871e7c": "Niezcommitowane",
+  "08144d2d78b1786f": "Revset",
   "8f3906e1adcda127": "Ostatnia tura",
   "c35ff689e28afdcf": "Tura",
   "82a4da72cb6480e3": [
@@ -8158,6 +8165,7 @@
     ["remote"],
     "\\\" jest skonfigurowane. Zrób commit i wypchnij go, aby udostępnić swój kod."
   ],
+  "b5b0ceaa0a9f9945": ["Working copy (", ["changeId"], ")"],
   "5a73088ccb8d2596": ["vs ", ["ref"]],
   "9ca614fdc51fd59d": "To połączenie nie może zmieniać kontroli wersji.",
   "dd20b2bcee55a644": "To działanie jest obecnie niedostępne.",
@@ -25411,6 +25419,12 @@
   "d1f5354a78226035": "Ten wątek jest w osobnym oknie",
   "8f854df0cff4fba4": "Przywróć tutaj",
   "42b160509203f90d": "Pokaż okno",
+  "ec72af166cb107d4": "Wpisz revset, który nie zaczyna się od myślnika.",
+  "fa681d9f8f40db46": "Revset wątku",
+  "edb93f51516f6faa": "Rewizje jj z pracą tego wątku. Zmiany pokazują je jako jeden diff, więc wątek w megamerge pokazuje tylko własny stos.",
+  "787c944b457608b6": "Zapytaj agenta",
+  "d01447e52d9eff95": "Wyczyść",
+  "19cfb08bc05e2678": "Zapisz",
   "4e4aef4304d3d46b": "Wróć do głównego okna",
   "fdce7a834dd0dc4e": "Otwórz w osobnym oknie",
   "1fc9a5b50f2757e7": "Nie udało się otworzyć okna wątku",
@@ -25973,5 +25987,7 @@
   "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
   "01a419e11bbdf6df": "Dodaj maszynę",
   "db97f5806fa2df30": "Zgłoszona nazwa",
-  "674a87de4aa638ba": "notification push phone mobile pwa background alert"
+  "674a87de4aa638ba": "notification push phone mobile pwa background alert",
+  "95a7984d464b77af": "Jujutsu zapisuje Twoją pracę na bieżąco, więc nie ma czego commitować.",
+  "8575122af5ae3b9d": "Utwórz zakładkę jj, aby wypchnąć."
 }
