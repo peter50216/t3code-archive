@@ -1,3 +1,4 @@
+import { layerHtmlRender } from "../htmlRender/testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -187,7 +188,7 @@ const makeTestLayer = () => {
   );
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
-    McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerThreadToolkit.pipe(Layer.provide(layerHtmlRender())),
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),

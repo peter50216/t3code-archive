@@ -1,3 +1,4 @@
+import { layerHtmlRender } from "../htmlRender/testkit.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -778,7 +779,7 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
   );
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
-    McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerThreadToolkit.pipe(Layer.provide(layerHtmlRender())),
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer),

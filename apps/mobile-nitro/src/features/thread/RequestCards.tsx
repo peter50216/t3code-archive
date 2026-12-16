@@ -23,6 +23,7 @@ import { ScrollView, ScrollViewContent, Text, TextInput, View } from "nitro-ui-r
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
+import { TimelineHtmlRender } from "./HtmlRender.tsx";
 import {
   dismissUserInput,
   respondingRequestsAtom,
@@ -421,6 +422,15 @@ export function PendingUserInputCard(props: {
             return (
               <View key={question.id} layout={{ gap: 8, paddingTop: 4 }}>
                 <MessageMarkdown threadRef={props.threadRef} text={question.question} />
+                {question.htmlRender ? (
+                  <TimelineHtmlRender
+                    key={question.htmlRender.attachmentId}
+                    environmentId={props.threadRef.environmentId}
+                    threadId={props.threadRef.threadId}
+                    render={question.htmlRender}
+                    maxHeight={question.htmlRender.height}
+                  />
+                ) : null}
                 {question.header.trim() && question.header.trim() !== question.question.trim() ? (
                   <Text fontSize={14} fontWeight="medium" color={theme.secondary}>
                     {question.header}

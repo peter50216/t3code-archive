@@ -212,6 +212,14 @@ export type HtmlRenderPrepareError =
 
 export type HtmlRenderSource = { readonly html: string } | { readonly path: string };
 
+type HtmlPublishInput = HtmlRenderSource & {
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly height: number;
+  readonly localImages: boolean;
+  readonly target?: "question";
+};
+
 export interface HtmlPreview {
   readonly png: string;
   readonly width: number;
@@ -230,12 +238,7 @@ export class HtmlRender extends Context.Service<
       localImages: boolean,
     ) => Effect.Effect<string, HtmlRenderPrepareError>;
     readonly publish: (
-      input: HtmlRenderSource & {
-        readonly threadId: ThreadId;
-        readonly title: string;
-        readonly height: number;
-        readonly localImages: boolean;
-      },
+      input: HtmlPublishInput,
     ) => Effect.Effect<
       HtmlRenderReference,
       | HtmlRenderFileError
@@ -704,14 +707,7 @@ const make = Effect.gen(function* () {
     return inlined.html;
   });
 
-  const publish = Effect.fn("HtmlRender.publish")(function* (
-    input: HtmlRenderSource & {
-      readonly threadId: ThreadId;
-      readonly title: string;
-      readonly height: number;
-      readonly localImages: boolean;
-    },
-  ) {
+  const publish = Effect.fn("HtmlRender.publish")(function* (input: HtmlPublishInput) {
     const source = yield* readSource(input);
     const html = yield* prepare(source, input.localImages);
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
@@ -740,6 +736,8 @@ const make = Effect.gen(function* () {
           ...baseReference,
           ...(heights === undefined ? {} : { heights }),
         };
+        // Only a standalone html_render needs recovery from a truncated provider tool result.
+        if (input.target === "question") return Effect.succeed(reference);
         return mcpSessions
           .recordHtmlRender(
             input.threadId,
@@ -758,7 +756,11 @@ const make = Effect.gen(function* () {
         Effect.all(
           [
             fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore),
-            mcpSessions.takeHtmlRender(input.threadId, input, baseReference).pipe(Effect.ignore),
+            input.target === "question"
+              ? Effect.void
+              : mcpSessions
+                  .takeHtmlRender(input.threadId, input, baseReference)
+                  .pipe(Effect.ignore),
           ],
           { discard: true },
         ),

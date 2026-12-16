@@ -1,3 +1,4 @@
+import { layerHtmlRender } from "../../htmlRender/testkit.ts";
 import { expect, it } from "@effect/vitest";
 import {
   ChatImageAttachment,
@@ -220,6 +221,7 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
 
 const layerThreadServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerThreadToolkit.pipe(
+    Layer.provide(layerHtmlRender()),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerCoreSupport(options)),
   );
@@ -265,6 +267,7 @@ it.effect("the coordinator updates and clears only its own project focus", () =>
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(layerHtmlRender()),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(
           layerCoreSupport({

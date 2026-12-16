@@ -26,6 +26,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
+import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolveViewedImageAsset } from "@t3tools/client-runtime/work-log/presentation";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
@@ -309,6 +310,15 @@ export const PendingUserInputCard = memo(function PendingUserInputCard({
                 className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
               />
             </div>
+            {activeQuestion.htmlRender ? (
+              <HtmlRenderFrame
+                key={activeQuestion.htmlRender.attachmentId}
+                environmentId={threadRef.environmentId}
+                threadRef={threadRef}
+                htmlRender={activeQuestion.htmlRender}
+                maxHeight={scrollOptions ? "min(10rem, 18dvh)" : "45dvh"}
+              />
+            ) : null}
             {activeQuestion.images !== undefined && activeQuestion.images.length > 0 ? (
               <QuestionImages images={activeQuestion.images} cwd={cwd} threadRef={threadRef} />
             ) : null}
