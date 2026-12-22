@@ -66,8 +66,27 @@ const decodeCodexProgress = Schema.decodeUnknownOption(
   ),
 );
 
-function isReviewAcknowledgement(remark: PullRequestComment): boolean {
+function isInformationalRemark(remark: PullRequestComment): boolean {
   const login = remark.author?.login.toLowerCase().replace(/\[bot\]$/, "");
+  if (
+    remark.kind === "issue-comment" &&
+    (login === "cloudflare-pages" ||
+      login === "cloudflare-workers-and-pages" ||
+      login === "vercel" ||
+      login === "netlify" ||
+      (login === "github-actions" && remark.body.startsWith("<!-- web-preview-deploy -->")))
+  ) {
+    // A deployment table can include both a working preview and a failed build.
+    return (
+      (/\bpreview\b/i.test(remark.body) || /^\s*https:\/\/\S+\s*$/i.test(remark.body)) &&
+      /https:\/\/[\w.-]+\.(?:pages\.dev|vercel\.app|netlify\.app)(?=[/\s)>?#]|$)/i.test(
+        remark.body,
+      ) &&
+      !/\b(?:fail(?:ed|ures?|ing)?|errors?|cancell?ed|blocked|denied|action required|changes requested|warnings?|unavailable|fix|needs approval|regression|broken)\b|❌|⚠/i.test(
+        remark.body,
+      )
+    );
+  }
   if (login === "chatgpt-codex-connector" && remark.kind === "issue-comment") {
     const header = remark.body.slice(0, 2_000);
     const state =
@@ -188,8 +207,12 @@ export function evaluatePullRequestWatch(
     // A pass told on this head stays told through reruns until a gate check fails.
     const told = passed && passedChecks.length === 0 ? gateNames : passedChecks;
     const gateFailed = gate.some(isFailedCheck);
-    // Checks can start and finish between sweeps; a new name in the gate is news.
-    const gateGrew = gateNames.some((name) => !told.includes(name));
+    // A new check can finish between reads. A skipped or neutral addition leaves a green head green.
+    const gateGrew = gate.some(
+      (check) =>
+        !told.includes(check.name) &&
+        (!passed || check.required === true || check.status === "success"),
+    );
     // Other checks still pending when required ones passed are owed one wake when all settle.
     // Only those are owed, so later advisory churn never wakes. One turned required is gate news.
     const owed =
@@ -279,7 +302,7 @@ export function evaluatePullRequestWatch(
       remark.author?.login.toLowerCase() !== own
     );
   });
-  const actionable = fresh.filter((remark) => !isReviewAcknowledgement(remark));
+  const actionable = fresh.filter((remark) => !isInformationalRemark(remark));
   if (actionable.length > 0) changes.push({ kind: "remarks", remarks: actionable });
   const latest = Math.max(through, ...fresh.map((remark) => Date.parse(activeAt(remark))));
   const atLatest = fresh.filter((remark) => Date.parse(activeAt(remark)) === latest);

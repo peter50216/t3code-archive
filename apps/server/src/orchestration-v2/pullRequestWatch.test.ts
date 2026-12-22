@@ -646,7 +646,7 @@ describe("evaluatePullRequestWatch", () => {
   });
 
   // A check that started and finished between reads left the agent waiting on a watch that never woke.
-  it("reports passed once more for a check that shows up already passed where none is required", () => {
+  it("reports new successes between reads but skips neutral and skipped additions on green", () => {
     const first = evaluatePullRequestWatch(
       watch(),
       detail({ checks: [check("test", "success")] }),
@@ -656,6 +656,12 @@ describe("evaluatePullRequestWatch", () => {
     const both = detail({ checks: [check("test", "success"), check("e2e", "success")] });
     const second = evaluatePullRequestWatch(first.next, both, noRemarks);
     assert.deepEqual(second.changes, [{ kind: "checks-passed", count: 2, required: false }]);
+    const noise = detail({
+      checks: [...both.checks, check("docs", "skipped"), check("preview", "neutral")],
+    });
+    const quiet = evaluatePullRequestWatch(second.next, noise, noRemarks);
+    assert.deepEqual(quiet.changes, []);
+    assert.deepEqual(evaluatePullRequestWatch(quiet.next, noise, noRemarks).changes, []);
     // regression: #16208 a check list that varies between reads must not wake again and again
     const flipped = evaluatePullRequestWatch(
       second.next,
@@ -720,6 +726,52 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(report.changes, [{ kind: "remarks", remarks: [comments[1]!] }]);
     assert.equal(report.next.remarksThrough, "2026-10-02T12:06:00Z");
     assert.deepEqual(evaluatePullRequestWatch(report.next, detail(), comments).changes, []);
+  });
+
+  it("records preview links and edits silently but reports failures and feedback once", () => {
+    const preview = (login: string, body: string): PullRequestComment => ({
+      ...remark(login, STARTED, body),
+      kind: "issue-comment",
+      path: null,
+    });
+    const cloudflare = preview("cloudflare-pages[bot]", "Preview URL: https://abc.site.pages.dev");
+    const links = [
+      cloudflare,
+      preview("cloudflare-workers-and-pages[bot]", "https://abc.site.pages.dev"),
+      preview("vercel", "[Preview](https://site.vercel.app) | Ready"),
+      preview("netlify[bot]", "Deploy Preview ready! https://deploy-preview-1--site.netlify.app"),
+      preview(
+        "github-actions[bot]",
+        "<!-- web-preview-deploy -->\n### Web preview\nhttps://site.vercel.app",
+      ),
+    ];
+    const first = evaluatePullRequestWatch(watch({ wakes: 3 }), detail(), links);
+    assert.deepEqual(first.changes, []);
+    assert.equal(first.next.wakes, 3);
+    assert.deepEqual(
+      first.next.remarkIds,
+      links.map((link) => link.id),
+    );
+
+    const edit = {
+      ...cloudflare,
+      body: "Preview URL: https://xyz.site.pages.dev",
+      editedAt: "2026-10-02T12:01:00Z",
+    };
+    const updated = evaluatePullRequestWatch(first.next, detail(), [edit]);
+    assert.deepEqual(updated.changes, []);
+    assert.equal(updated.next.remarksThrough, edit.editedAt);
+
+    const failed = { ...edit, editedAt: "2026-10-02T12:02:00Z", body: edit.body + " Build failed" };
+    const feedback = [
+      failed,
+      { ...preview("reviewer", edit.body), createdAt: failed.editedAt },
+      remark("vercel[bot]", failed.editedAt, "Preview: https://site.vercel.app"),
+      remark("coderabbitai[bot]", failed.editedAt, edit.body),
+    ];
+    const report = evaluatePullRequestWatch(updated.next, detail(), feedback);
+    assert.deepEqual(report.changes, [{ kind: "remarks", remarks: feedback }]);
+    assert.deepEqual(evaluatePullRequestWatch(report.next, detail(), feedback).changes, []);
   });
 
   it("records Codex progress without waking the agent and reports findings and the edited result", () => {
