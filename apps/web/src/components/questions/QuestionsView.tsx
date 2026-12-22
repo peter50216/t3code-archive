@@ -12,6 +12,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  type ThreadPendingUserInput,
   seedUserInputDraftAnswers,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -20,13 +21,14 @@ import {
   type EnvironmentId,
   type ProjectId,
   type QuestionListItem,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { projectScriptCwd } from "@t3tools/shared/projectScripts";
 import * as Schema from "effect/Schema";
 import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MessageCircleQuestionIcon } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 import { isElectron } from "~/env";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
@@ -93,7 +95,9 @@ export function QuestionsPage() {
 export function QuestionsView({
   sources,
   projectId,
+  children,
 }: {
+  readonly children?: ReactNode;
   readonly sources: ReadonlyArray<QuestionSource>;
   readonly projectId?: ProjectId;
 }) {
@@ -102,7 +106,7 @@ export function QuestionsView({
     (group) => projectId === undefined || group.projectId === projectId,
   );
   const loading = groups.length === 0 && sources.some((source) => source.result._tag === "Initial");
-  if (groups.length === 0) {
+  if (groups.length === 0 && !children) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         {loading ? (
@@ -116,9 +120,11 @@ export function QuestionsView({
                 <MessageCircleQuestionIcon />
               </EmptyMedia>
               <EmptyTitle>{gt`No open questions`}</EmptyTitle>
-              <EmptyDescription>
-                {gt`When an agent asks a question that does not stop its work, it shows here until you answer it.`}
-              </EmptyDescription>
+              {projectId === undefined && (
+                <EmptyDescription>
+                  {gt`When an agent asks a question that does not stop its work, it shows here until you answer it.`}
+                </EmptyDescription>
+              )}
             </EmptyHeader>
           </Empty>
         )}
@@ -127,7 +133,8 @@ export function QuestionsView({
   }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 py-4 sm:px-6 sm:py-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 py-4 sm:px-6 sm:py-6 [@media(max-height:32rem)]:py-1">
+        {children}
         {groups.map((group) => (
           <QuestionThreadSection key={group.key} group={group} />
         ))}
@@ -192,7 +199,7 @@ const QuestionThreadSection = memo(function QuestionThreadSection({
 });
 
 /** One open question with its own draft. A changed item re-renders only its own card. */
-const QuestionCard = memo(function QuestionCard({
+export const QuestionCard = memo(function QuestionCard({
   environmentId,
   projectId,
   canOperate,
@@ -200,7 +207,9 @@ const QuestionCard = memo(function QuestionCard({
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  readonly item: QuestionListItem;
+  readonly item:
+    | QuestionListItem
+    | { readonly threadId: ThreadId; readonly prompt: ThreadPendingUserInput };
   readonly canOperate: boolean;
 }) {
   const gt = useGT();
@@ -212,22 +221,22 @@ const QuestionCard = memo(function QuestionCard({
   const dismiss = useOrchestrationCommand(threadEnvironment.dismissUserInput, {
     reportFailure: false,
   });
-  const draftKey = "t3:question:" + userInputDraftKey(environmentId, item.threadId, item.requestId);
+  const prompt = "prompt" in item ? item.prompt : questionCardPrompt(item);
+  const keepDraft = "origin" in item && item.origin === "t3_question" && canOperate;
+  const draftKey =
+    "t3:question:" + userInputDraftKey(environmentId, item.threadId, prompt.requestId);
   const [saved] = useState(() =>
-    item.origin === "t3_question" && canOperate
-      ? readLocalStorageValue(draftKey, null, QuestionDraft)
-      : null,
+    keepDraft ? readLocalStorageValue(draftKey, null, QuestionDraft) : null,
   );
   const [drafts, setDrafts] = useState(saved?.drafts ?? NO_DRAFTS);
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [seenRevision, setSeenRevision] = useState(saved?.revision ?? item.revision);
+  const [seenRevision, setSeenRevision] = useState(saved?.revision ?? prompt.revision);
   const [updated, setUpdated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const prompt = questionCardPrompt(item);
   // An amend while the user has a draft: say so, and drop the picks of options that are gone.
-  if (item.revision !== seenRevision) {
-    setSeenRevision(item.revision);
+  if (prompt.revision !== seenRevision) {
+    setSeenRevision(prompt.revision);
     if (hasQuestionDraft(drafts)) {
       setUpdated(true);
       setDrafts(pruneDraftForRevision(prompt.questions, drafts));
@@ -250,10 +259,10 @@ const QuestionCard = memo(function QuestionCard({
         });
 
   const saveDrafts = (next: Record<string, PendingUserInputDraftAnswer>) => {
-    if (item.origin !== "t3_question") return;
+    if (!keepDraft || prompt.revision === undefined) return;
     writeLocalStorageValue(
       draftKey,
-      hasQuestionDraft(next) ? { revision: item.revision, drafts: next } : null,
+      hasQuestionDraft(next) ? { revision: prompt.revision, drafts: next } : null,
       null,
       QuestionDraft,
     );
@@ -293,9 +302,9 @@ const QuestionCard = memo(function QuestionCard({
       environmentId,
       input: {
         threadId: item.threadId,
-        requestId: item.requestId,
+        requestId: prompt.requestId,
         answers: resolved,
-        expectedRevision: item.revision,
+        ...(prompt.revision !== undefined ? { expectedRevision: prompt.revision } : {}),
       },
     });
     setBusy(false);
@@ -316,7 +325,7 @@ const QuestionCard = memo(function QuestionCard({
     setError(null);
     const result = await dismiss({
       environmentId,
-      input: { threadId: item.threadId, requestId: item.requestId },
+      input: { threadId: item.threadId, requestId: prompt.requestId },
     });
     setBusy(false);
     if (result._tag === "Success") saveDrafts(NO_DRAFTS);
@@ -330,7 +339,7 @@ const QuestionCard = memo(function QuestionCard({
   const notice = updated ? (
     <div className="flex min-w-0 flex-wrap items-center gap-2 pt-0.5 pb-1.5" role="status">
       <Badge variant="info">{gt({ context: "an agent changed its question" })`Updated`}</Badge>
-      {item.amendNote ? (
+      {"amendNote" in item && item.amendNote ? (
         <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
           {item.amendNote}
         </span>
@@ -344,7 +353,7 @@ const QuestionCard = memo(function QuestionCard({
       detached
       variant="info"
       data-testid="question-card"
-      data-request-id={item.requestId}
+      data-request-id={prompt.requestId}
     >
       <PendingUserInputCard
         prompt={prompt}
@@ -389,13 +398,15 @@ const QuestionCard = memo(function QuestionCard({
             </p>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              variant="ghost"
-              disabled={busy || !canOperate}
-              onClick={() => void dismissQuestion()}
-            >
-              {gt`Dismiss`}
-            </Button>
+            {prompt.dismissible && (
+              <Button
+                variant="ghost"
+                disabled={busy || !canOperate}
+                onClick={() => void dismissQuestion()}
+              >
+                {gt`Dismiss`}
+              </Button>
+            )}
             {progress.questionIndex > 0 ? (
               <Button
                 variant="outline"

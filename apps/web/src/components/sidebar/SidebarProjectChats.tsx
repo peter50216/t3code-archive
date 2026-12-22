@@ -31,7 +31,7 @@ export function SidebarProjectChats({
   };
   if (chats.length === 1) {
     return (
-      <Button size="sm" variant="ghost-muted" onClick={() => go(first)}>
+      <Button size="sm-touch" variant="ghost-muted" onClick={() => go(first)}>
         <MessagesSquareIcon />
         <span className="min-w-0 flex-1 truncate text-left">
           {gt`Project chat`} · {title(first)}
@@ -41,7 +41,7 @@ export function SidebarProjectChats({
   }
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="sm" variant="ghost-muted" />}>
+      <PopoverTrigger render={<Button size="sm-touch" variant="ghost-muted" />}>
         <MessagesSquareIcon />
         <span className="min-w-0 flex-1 truncate text-left">{gt`Project chats`}</span>
         <ChevronDownIcon />
@@ -50,7 +50,7 @@ export function SidebarProjectChats({
         <div className="flex max-h-[60dvh] flex-col overflow-y-auto">
           {chats.map((t) => (
             <Button
-              size="sm"
+              size="sm-touch"
               key={JSON.stringify([t.environmentId, t.id])}
               variant="ghost"
               onClick={() => go(t)}

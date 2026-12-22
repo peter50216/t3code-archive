@@ -110,7 +110,15 @@ The web client checks reported quota before a send. It does not retry a failed t
 
 Use the sidebar shortcut to return. Pin a recent thread to share an excerpt from its latest reply.
 The chat reads pinned excerpts when you send a message. Check what you pin if you use different providers.
-Results and questions appear without another coordinator turn.
+On a phone, open **Progress** above the messages to see the goal, pinned threads, worker results and usage.
+Use **Questions** in the chat to answer project questions and approve requests from its workers.
+If you must enter a secret, follow the link to the worker.
+The shared inbox still lists questions that let the agent continue.
+
+Send new requests from the chat. A worker cannot start a new turn in the project chat with `t3_thread_send`.
+Results appear without another coordinator turn. After an hour away, your next message starts a new provider session.
+The project chat keeps the visible history. The new session gets a short brief, which can omit details.
+The limit on the brief does not limit what a worker spends.
 
 Open project chat settings and select **Use as a regular thread** to remove the shortcut and settings.
 This keeps the messages and worker threads. Archiving the chat also releases its place in the project.

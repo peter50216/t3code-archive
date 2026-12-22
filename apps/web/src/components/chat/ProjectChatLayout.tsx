@@ -1,8 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+  ScopedThreadRef,
   ProjectChatSettings,
   ThreadId,
 } from "@t3tools/contracts";
@@ -30,14 +34,15 @@ import {
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useDestinationThreadShells } from "~/state/entities";
-import { threadEnvironment } from "~/state/threads";
+import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { groupOpenQuestions } from "../questions/questions.logic";
 import { useOpenQuestionSources } from "../questions/useOpenQuestions";
-import { QuestionsView } from "../questions/QuestionsView";
+import { QuestionCard, QuestionsView } from "../questions/QuestionsView";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { ChildApproval } from "./ChildThreadApprovals";
 import { ProjectChatSettingsDialog } from "./ProjectChatSettingsDialog";
 import { ProjectChatUsage } from "./ProjectChatUsage";
 
@@ -45,6 +50,7 @@ interface Props {
   thread: EnvironmentThreadShell | null;
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns" | "attempts"> | null;
   tasks: ReadonlyArray<OrchestrationV2Subagent>;
+  childShells: ReadonlyArray<OrchestrationV2ThreadShell>;
   sheet: boolean;
   canOperate: boolean;
   children: ReactNode;
@@ -71,6 +77,10 @@ function ReferenceTime({ at }: { at: string }) {
   );
 }
 
+function revealProjectItem(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: "nearest" });
+}
+
 function taskTime(task: OrchestrationV2Subagent) {
   return DateTime.toEpochMillis(task.startedAt ?? task.updatedAt);
 }
@@ -86,10 +96,40 @@ function WorkStatus({ task }: { task: OrchestrationV2Subagent }) {
   return <CircleDotIcon aria-label={gt`In progress`} className="size-4 shrink-0 text-primary" />;
 }
 
+function WorkerResponse({
+  thread,
+  worker,
+  canOperate,
+}: {
+  thread: ScopedThreadRef;
+  worker: OrchestrationV2ThreadShell;
+  canOperate: boolean;
+}) {
+  const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(thread));
+  const requestId = worker.pendingRuntimeRequest?.id;
+  const approval = requests?.approvals.find((item) => item.requestId === requestId);
+  if (approval)
+    return (
+      <ChildApproval key={approval.requestId} entry={{ thread, title: worker.title, approval }} />
+    );
+  const prompt = requests?.userInputs.find((item) => item.requestId === requestId);
+  if (prompt?.responseCapability !== "live") return null;
+  return (
+    <QuestionCard
+      key={JSON.stringify([prompt.requestId, canOperate])}
+      environmentId={thread.environmentId}
+      projectId={worker.projectId}
+      item={{ threadId: thread.threadId, prompt }}
+      canOperate={canOperate}
+    />
+  );
+}
+
 function ProjectChat({
   thread,
   projection,
   tasks,
+  childShells,
   settings,
   sheet,
   canOperate,
@@ -110,7 +150,14 @@ function ProjectChat({
   const groups = groupOpenQuestions(sources).filter(
     (group) => group.projectId === thread.projectId,
   );
-  const questionCount = groups.reduce((n, group) => n + group.questions.length, 0);
+  // The shared inbox includes only message-mode questions. A live request blocks its worker.
+  const waiting = childShells.filter(
+    (child) =>
+      child.projectId === thread.projectId &&
+      child.pendingRuntimeRequest?.blocking !== false &&
+      subagentRequest(child) !== null,
+  );
+  const questionCount = groups.reduce((n, group) => n + group.questions.length, waiting.length);
   const [focused, setFocused] = useState<ThreadId>();
   const project = scopeProjectRef(thread.environmentId, thread.projectId);
   const open = sheet ? sheetOpen : !collapsed;
@@ -194,7 +241,7 @@ function ProjectChat({
         : gt`Pin to project chat`;
     return (
       <Button
-        size="icon-xs"
+        size={sheet ? "icon" : "icon-xs"}
         variant={pinned ? "secondary" : "ghost-muted"}
         title={label}
         aria-label={label}
@@ -214,7 +261,7 @@ function ProjectChat({
     <Link
       to="/$environmentId/$threadId"
       params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, id))}
-      className="min-w-0 flex-1 truncate text-sm font-medium hover:underline"
+      className="min-w-0 flex-1 truncate text-sm font-medium hover:underline max-sm:py-2.5"
       title={label}
       dir="auto"
     >
@@ -232,8 +279,12 @@ function ProjectChat({
     setQuestions(false);
     setOpen(true);
   };
-  const state = (id: ThreadId, task: OrchestrationV2Subagent) => {
+  const attention = (id: ThreadId) => {
+    const child = waiting.find((entry) => entry.id === id);
+    if (child) return subagentRequest(child) === "approval" ? gt`Needs approval` : gt`Needs input`;
     if (groups.some((group) => group.threadId === id)) return gt`Needs input`;
+  };
+  const state = (task: OrchestrationV2Subagent) => {
     switch (task.status) {
       case "completed":
         return gt`Completed`;
@@ -254,11 +305,11 @@ function ProjectChat({
   const taskTitle = (task: OrchestrationV2Subagent) =>
     task.title || task.prompt.split("\n")[0] || gt`Worker`;
   const panel = (
-    <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
+    <div className="flex h-full min-h-0 min-w-0 flex-col max-sm:pb-safe">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:h-11 sm:gap-1">
         <Button
           variant={!questions ? "secondary" : "ghost-muted"}
-          size="compact"
+          size="sm-touch"
           onClick={showWork}
         >
           <ListChecksIcon />
@@ -266,7 +317,7 @@ function ProjectChat({
         </Button>
         <Button
           variant={questions ? "secondary" : "ghost-muted"}
-          size="compact"
+          size="sm-touch"
           onClick={() => setQuestions(true)}
         >
           <T>Questions</T>
@@ -275,7 +326,7 @@ function ProjectChat({
         <span className="ml-auto" />
         {canOperate && (
           <Button
-            size="icon-sm"
+            size={sheet ? "icon" : "icon-sm"}
             variant="ghost-muted"
             aria-label={gt`Project chat settings`}
             title={gt`Project chat settings`}
@@ -285,7 +336,7 @@ function ProjectChat({
           </Button>
         )}
         <Button
-          size="icon-sm"
+          size={sheet ? "icon" : "icon-sm"}
           variant="ghost-muted"
           aria-label={gt`Close`}
           onClick={() => setOpen(false)}
@@ -294,9 +345,37 @@ function ProjectChat({
         </Button>
       </div>
       {questions ? (
-        <QuestionsView sources={sources} projectId={thread.projectId} />
+        <QuestionsView sources={sources} projectId={thread.projectId}>
+          {waiting.length > 0 &&
+            waiting.map((worker) => {
+              const ref = scopeThreadRef(thread.environmentId, worker.id);
+              return (
+                <section key={worker.id} className="flex min-w-0 flex-col gap-2">
+                  <Link
+                    to="/$environmentId/$threadId"
+                    params={buildThreadRouteParams(ref)}
+                    className="flex min-w-0 items-center gap-2 px-1 text-sm font-medium hover:underline max-sm:py-1"
+                  >
+                    <span className="min-w-0 flex-1 truncate" dir="auto">
+                      {worker.title}
+                    </span>
+                    <span className="shrink-0 text-xs text-primary">
+                      {subagentRequest(worker) === "approval" ? (
+                        <T>Open approval</T>
+                      ) : (
+                        <T>Open question</T>
+                      )}
+                    </span>
+                  </Link>
+                  {worker.pendingRuntimeRequest && !worker.pendingRuntimeRequest.userOnly && (
+                    <WorkerResponse thread={ref} worker={worker} canOperate={canOperate} />
+                  )}
+                </section>
+              );
+            })}
+        </QuestionsView>
       ) : (
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
           <section className="space-y-2">
             <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <TargetIcon className="size-3.5" />
@@ -309,7 +388,7 @@ function ProjectChat({
             ) : canOperate ? (
               <Button
                 variant="outline"
-                size="compact"
+                size="sm-touch"
                 onClick={() => setEditing(true)}
               >{gt`Set project focus`}</Button>
             ) : null}
@@ -330,9 +409,11 @@ function ProjectChat({
             )}
             {workToShow.map(([id, task]) => {
               const detail = task.result || task.progress;
+              const request = attention(id);
               return (
                 <article
                   key={id}
+                  ref={id === focused ? revealProjectItem : undefined}
                   className={cn(
                     "space-y-1.5 rounded-lg border bg-background p-2.5",
                     id === focused && "border-primary/50",
@@ -344,7 +425,17 @@ function ProjectChat({
                     {pinButton(id)}
                   </div>
                   <div className="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
-                    <span>{state(id, task)}</span>
+                    {request ? (
+                      <button
+                        type="button"
+                        className="shrink-0 font-medium text-primary hover:underline max-sm:py-2 max-sm:text-sm"
+                        onClick={() => setQuestions(true)}
+                      >
+                        {request}
+                      </button>
+                    ) : (
+                      <span>{state(task)}</span>
+                    )}
                     {!task.projectWorkUsage && task.model && (
                       <span className="truncate"> · {task.model}</span>
                     )}
@@ -376,7 +467,7 @@ function ProjectChat({
             {work.length > 8 && (
               <Button
                 variant="ghost-muted"
-                size="compact"
+                size="sm-touch"
                 onClick={() => setShowHistory(!showHistory)}
               >
                 {showHistory ? gt`Show less` : gt`Show more`}
@@ -418,6 +509,7 @@ function ProjectChat({
                 <div
                   className={cn("flex items-center gap-2", focused === id && "text-primary")}
                   key={id}
+                  ref={id === focused ? revealProjectItem : undefined}
                 >
                   {link(id, title)}
                   <ReferenceTime at={latestUserAuthoredMessageAt ?? createdAt} />
@@ -439,7 +531,7 @@ function ProjectChat({
               <div className="flex min-w-0 items-center gap-1.5">
                 {(sheet || !open) && (
                   <Button
-                    size="compact"
+                    size="sm"
                     variant="ghost-muted"
                     onClick={() => {
                       setQuestions(false);
@@ -458,35 +550,38 @@ function ProjectChat({
                     if (!title) return null;
                     const update =
                       task &&
-                      (task.completedAt ? state(id, task) : task.progress || state(id, task));
+                      (attention(id) ??
+                        (task.completedAt ? state(task) : task.progress || state(task)));
                     return (
                       <Button
                         key={id}
                         className="max-w-full shrink-0"
-                        size="compact"
+                        size={sheet && update ? "sm-touch" : "compact"}
                         variant="secondary"
                         onClick={() => showItem(id)}
                         title={update || title}
                       >
                         {task ? <WorkStatus task={task} /> : <PinIcon />}
-                        <span className="max-w-32 shrink-0 truncate" dir="auto">
-                          {title}
-                        </span>
-                        {update && (
-                          <span
-                            className="min-w-0 max-w-40 truncate text-muted-foreground"
-                            dir="auto"
-                          >
-                            {update}
+                        <span className="flex min-w-0 items-center gap-1.5 text-left max-sm:flex-col max-sm:items-stretch max-sm:gap-0 max-sm:text-xs">
+                          <span className="min-w-0 max-w-32 truncate" dir="auto">
+                            {title}
                           </span>
-                        )}
+                          {update && (
+                            <span
+                              className="min-w-0 max-w-40 truncate text-muted-foreground"
+                              dir="auto"
+                            >
+                              {update}
+                            </span>
+                          )}
+                        </span>
                       </Button>
                     );
                   })}
                 </div>
                 {(sheet || !open) && (
                   <Button
-                    size="compact"
+                    size="sm"
                     variant={questionCount ? "secondary" : "ghost-muted"}
                     onClick={() => {
                       setQuestions(true);
@@ -503,13 +598,18 @@ function ProjectChat({
             {lastResult && (
               <button
                 type="button"
-                className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-muted"
+                className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-muted max-sm:min-h-10 max-sm:text-sm"
                 onClick={() => showItem(lastResult[0])}
               >
                 <WorkStatus task={lastResult[1]} />
-                <span className="min-w-0 flex-1 truncate" dir="auto">
-                  {taskTitle(lastResult[1])} ·{" "}
-                  {lastResult[1].result?.slice(0, 280) || gt`Show details`}
+                <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-1.5">
+                  <span className="truncate text-xs text-muted-foreground sm:max-w-2/5" dir="auto">
+                    {taskTitle(lastResult[1])}
+                  </span>
+                  <span className="hidden sm:inline">·</span>
+                  <span className="min-w-0 truncate" dir="auto">
+                    {lastResult[1].result?.slice(0, 280) || gt`Show details`}
+                  </span>
                 </span>
                 {results.length > 1 && <span className="tabular-nums">+{results.length - 1}</span>}
                 <ChevronRightIcon className="size-3.5 shrink-0" />
@@ -521,7 +621,10 @@ function ProjectChat({
       </div>
       {sheet ? (
         <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
-          <DialogPopup className="h-[min(85dvh,44rem)]" showCloseButton={false}>
+          <DialogPopup
+            className="h-[min(85dvh,44rem)] [@media(max-height:32rem)]:h-dvh"
+            showCloseButton={false}
+          >
             <DialogTitle className="sr-only">{gt`Project chat`}</DialogTitle>
             {panel}
           </DialogPopup>

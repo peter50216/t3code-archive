@@ -42,7 +42,7 @@ export function ProjectChatEntry({
   if (chat) {
     return (
       <Button
-        size="compact"
+        size="sm-touch"
         variant="secondary"
         render={
           <Link
@@ -59,7 +59,7 @@ export function ProjectChatEntry({
   if (!canOperate) return null;
   return (
     <>
-      <Button size="compact" variant="outline" onClick={() => setOpen(true)}>
+      <Button size="sm-touch" variant="outline" onClick={() => setOpen(true)}>
         <MessagesSquareIcon aria-hidden />
         <T>Start project chat</T>
       </Button>

@@ -210,7 +210,7 @@ export function ProjectChatSettingsDialog({
               </T>
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:justify-end max-sm:mb-[env(safe-area-inset-bottom)]">
             <Button
               variant="outline"
               disabled={saving}
@@ -266,7 +266,7 @@ export function ProjectChatSettingsDialog({
                   />
                   {fallback && primary && (
                     <Button
-                      size="icon-sm"
+                      size="icon"
                       variant="outline"
                       aria-label={gt`Swap models`}
                       title={gt`Swap models`}
@@ -304,7 +304,7 @@ export function ProjectChatSettingsDialog({
             {current && (
               <div className="mt-4 border-t pt-3">
                 <Button
-                  size="compact"
+                  size="sm-touch"
                   variant="ghost-muted"
                   disabled={saving}
                   onClick={() => setConfirmDetach(true)}
@@ -314,7 +314,7 @@ export function ProjectChatSettingsDialog({
               </div>
             )}
           </DialogPanel>
-          <DialogFooter>
+          <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:justify-end max-sm:mb-[env(safe-area-inset-bottom)]">
             <Button variant="outline" disabled={saving} onClick={close}>{gt`Cancel`}</Button>
             <Button disabled={!primary || saving} onClick={() => void submit()}>
               {current ? gt`Save` : gt`Start project chat`}

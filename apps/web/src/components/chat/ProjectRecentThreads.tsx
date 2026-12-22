@@ -22,7 +22,7 @@ export function ProjectRecentThreads(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="compact" />}>
+      <PopoverTrigger render={<Button variant="ghost" size="sm-touch" />}>
         <HistoryIcon aria-hidden />
         <T>Recent threads</T>
       </PopoverTrigger>
@@ -81,7 +81,7 @@ function RecentRows({ project, draftId, close }: Props & { close: () => void }) 
               </div>
             </Link>
             <Button
-              size="compact"
+              size="sm-touch"
               variant="outline"
               onClick={() => {
                 const store = useComposerDraftStore.getState();
