@@ -109,13 +109,21 @@ export function sanitizeApnsNotificationPayload(
   };
 }
 
+export function activityAlertText(row: RelayAgentActivityAggregateRow) {
+  return {
+    title: row.threadTitle,
+    body: row.threadTitle.includes(row.projectTitle)
+      ? row.status
+      : `${row.status}: ${row.projectTitle}`,
+  };
+}
+
 export function notificationForActivity(
   row: RelayAgentActivityAggregateRow,
 ): ApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
   return sanitizeApnsNotificationPayload({
-    title: activity.threadTitle,
-    body: `${activity.status}: ${activity.projectTitle}`,
+    ...activityAlertText(activity),
     environmentId: activity.environmentId,
     threadId: activity.threadId,
     deepLink: activity.deepLink,

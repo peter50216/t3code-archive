@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -90,6 +91,7 @@ const threadLinkPickerThreadsAtomFamily = Atom.family((environmentId: Environmen
             thread.id === other.id &&
             thread.projectId === other.projectId &&
             thread.title === other.title &&
+            !!thread.projectChat === !!other.projectChat &&
             (thread.environmentId !== environmentId ||
               (sameThreadIssues(thread.issues, other.issues) &&
                 sameThreadPullRequests(thread.pullRequests, other.pullRequests)))
@@ -169,6 +171,7 @@ export function ThreadLinkPicker({
           candidates.map((thread) => {
             const linked = isLinked(thread);
             const projectName = projectNameFor(thread);
+            const title = standaloneThreadTitle(thread, projectName);
             return (
               <CommandItem
                 key={thread.id}
@@ -179,12 +182,12 @@ export function ThreadLinkPicker({
                 <PickerRowContent
                   icon={<MessageSquareIcon aria-hidden className="size-4 shrink-0" />}
                   title={
-                    <span className="truncate" dir={textDirection(thread.title)}>
-                      {thread.title || gt`Untitled thread`}
+                    <span className="truncate" dir={textDirection(title)}>
+                      {title || gt`Untitled thread`}
                     </span>
                   }
                   description={
-                    projectName ? (
+                    projectName && !thread.projectChat ? (
                       <span
                         className="truncate text-xs text-muted-foreground"
                         dir={textDirection(projectName)}

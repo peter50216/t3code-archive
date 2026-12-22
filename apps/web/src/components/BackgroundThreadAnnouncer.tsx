@@ -8,6 +8,7 @@ import type { MessageResolver } from "../i18n/messages";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createLiveRegion } from "../hooks/useLiveRegion";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
+import { notificationThreadTitle } from "../state/projects";
 import { environmentThreadShells } from "../state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "../threadRoutes";
 import {
@@ -51,7 +52,7 @@ export function startBackgroundThreadAnnouncements(
       if (!liveEnvironmentIds.has(thread.environmentId)) continue;
       snapshots.push({
         key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-        title: thread.title,
+        title: notificationThreadTitle(registry, thread),
         ...resolveBackgroundThreadRequest(thread),
         runId: thread.latestRun?.runId ?? null,
         runStatus: resolveBackgroundThreadRunStatus(thread),

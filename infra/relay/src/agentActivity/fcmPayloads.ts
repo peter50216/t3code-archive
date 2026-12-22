@@ -46,7 +46,7 @@ export function androidActivityData(aggregate: RelayAgentActivityAggregateState 
     activity_active_count: String(activeCount),
     activity_attention_count: String(attentionCount),
     activity_body: hero
-      ? `${hero.status}: ${clean(hero.threadTitle)} · ${clean(hero.projectTitle)}`
+      ? `${hero.status}: ${clean(hero.threadTitle)}${hero.threadTitle.includes(hero.projectTitle) ? "" : ` · ${clean(hero.projectTitle)}`}`
       : "",
     ...Object.fromEntries(lines.map((line, index) => [`activity_line_${index}`, line])),
     activity_path: rows[0]?.deepLink ?? "/",

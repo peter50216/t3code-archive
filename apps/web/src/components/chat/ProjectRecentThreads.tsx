@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import { Link } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
@@ -9,7 +10,7 @@ import { useState } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { usePaletteThreadShells } from "~/state/entities";
+import { usePaletteThreadShells, useProject } from "~/state/entities";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
@@ -37,6 +38,7 @@ function RecentRows({ project, draftId, close }: Props & { close: () => void }) 
   const gt = useGT();
   const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const projectTitle = useProject(project)?.title;
   const threads = usePaletteThreadShells()
     .filter(
       (t) =>
@@ -62,6 +64,7 @@ function RecentRows({ project, draftId, close }: Props & { close: () => void }) 
   return (
     <div className="divide-y divide-border">
       {threads.map(({ thread, at }) => {
+        const title = standaloneThreadTitle(thread, projectTitle);
         const ref = scopeThreadRef(thread.environmentId, thread.id);
         return (
           <div key={thread.id} className="flex items-center gap-2 py-2">
@@ -73,7 +76,7 @@ function RecentRows({ project, draftId, close }: Props & { close: () => void }) 
               onClick={close}
             >
               <div className="truncate text-sm font-medium" dir="auto">
-                {thread.title}
+                {title}
               </div>
               <div className="truncate text-xs text-muted-foreground">
                 <time dateTime={at}>{formatRelativeTimeLabel(at, m, now)}</time> ·{" "}
@@ -90,7 +93,7 @@ function RecentRows({ project, draftId, close }: Props & { close: () => void }) 
                   session?.projectId === project.projectId &&
                   session.environmentId === project.environmentId
                 ) {
-                  store.addThreadContexts(draftId, [threadContextRecord(ref, thread.title)]);
+                  store.addThreadContexts(draftId, [threadContextRecord(ref, title)]);
                 }
                 close();
               }}

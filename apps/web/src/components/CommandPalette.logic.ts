@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -464,6 +465,7 @@ export type BuildThreadActionItemsThread = Pick<
   | "latestUserMessageAt"
   | "modelSelection"
   | "projectId"
+  | "projectChat"
   | "runtime"
   | "title"
   | "worktreePath"
@@ -505,8 +507,8 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
 
   return visibleThreads.map((thread) => {
     const project = input.projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
-    const projectTitle = project?.title;
-    const searchableProjectTitle = project?.isScratch ? null : projectTitle;
+    const projectTitle = thread.projectChat ? undefined : project?.title;
+    const searchableProjectTitle = project?.isScratch ? null : project?.title;
     const descriptionParts: string[] = [];
 
     if (projectTitle) {
@@ -540,7 +542,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
           searchableProjectTitle,
           input.environmentLabelOf?.(thread),
         ),
-        title: thread.title,
+        title: standaloneThreadTitle(thread, project?.title),
         description,
         descriptionBelow: true,
         timestamp: formatRelativeTimeLabel(

@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   parseScopedThreadKey,
@@ -369,9 +370,11 @@ function RecentThreadRow(props: {
     threadWokeAt(thread, { now: view.now }),
     gt,
   );
+  const title = standaloneThreadTitle(thread, project?.title);
+  const projectLabel = thread.projectChat ? null : project?.title;
   const spoken = [
-    thread.title,
-    project?.title,
+    title,
+    projectLabel,
     environmentLabel,
     topStatus?.label,
     current ? gt({ context: "the thread you are on now" })`current` : null,
@@ -404,8 +407,8 @@ function RecentThreadRow(props: {
       ) : null}
       <span aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
         <span className="flex h-5 min-w-0 items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate font-medium" dir={textDirection(thread.title)}>
-            {thread.title}
+          <span className="min-w-0 flex-1 truncate font-medium" dir={textDirection(title)}>
+            {title}
           </span>
           <span className="flex shrink-0 items-center text-muted-foreground text-xs tabular-nums">
             {topStatus ? (
@@ -418,14 +421,14 @@ function RecentThreadRow(props: {
           </span>
         </span>
         <span className="flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
-          {project ? (
-            <span className="max-w-[40%] shrink-0 truncate" dir={textDirection(project.title)}>
-              {project.title}
+          {projectLabel ? (
+            <span className="max-w-[40%] shrink-0 truncate" dir={textDirection(projectLabel)}>
+              {projectLabel}
             </span>
           ) : null}
           {environmentLabel !== null ? (
             <>
-              {project ? <span className="shrink-0 text-muted-foreground/70">·</span> : null}
+              {projectLabel ? <span className="shrink-0 text-muted-foreground/70">·</span> : null}
               <EnvironmentMachineIcon
                 aria-hidden
                 kind={props.environmentMachineById.get(thread.environmentId) ?? "server"}

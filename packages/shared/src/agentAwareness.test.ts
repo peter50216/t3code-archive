@@ -50,6 +50,22 @@ describe("projectThreadAwarenessV2", () => {
   });
 
   it.each([
+    ["Project chat", "t3code · Project chat"],
+    ["專案主對話", "t3code · 專案主對話"],
+    ["t3code · Project chat", "t3code · Project chat"],
+    ["Review t3code", "Review t3code"],
+    ["Weekly planning", "t3code · Weekly planning"],
+  ])("identifies the project chat %s in alerts", (title, expected) => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: { ...v2Thread({ status: "completed" }), title, projectChat: {} },
+      })?.threadTitle,
+    ).toBe(expected);
+  });
+
+  it.each([
     ["holds a wake run", true, [{ taskId: "watch", kind: "monitor" as const }], "running"],
     [
       "completes a run the user started",

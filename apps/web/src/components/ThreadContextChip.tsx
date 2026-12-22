@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import { useAtomValue } from "@effect/atom-react";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -25,6 +26,7 @@ import { Tooltip, TooltipTrigger } from "./ui/tooltip";
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.title.trim();
+const selectProjectChat = (shell: EnvironmentThreadShell | null) => shell?.projectChat;
 const selectShellProjectId = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.projectId;
 
@@ -39,6 +41,7 @@ export function ThreadContextChip(props: {
   const threadRef = { environmentId, threadId };
   const shellAtom = environmentThreadShells.quietThreadShellAtom(threadRef);
   const shellTitle = useAtomValue(shellAtom, selectShellTitle);
+  const projectChat = useAtomValue(shellAtom, selectProjectChat);
   const shellProjectId = useAtomValue(shellAtom, selectShellProjectId);
   const lookup = useEnvironmentQuery(
     shellTitle === null && props.projectId === undefined
@@ -53,7 +56,10 @@ export function ThreadContextChip(props: {
   const project = useProject(projectId ? scopeProjectRef(environmentId, projectId) : null);
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(project, groupingSettings);
-  const title = shellTitle || metadata?.title.trim() || props.record.title;
+  const title = standaloneThreadTitle(
+    { title: shellTitle || metadata?.title.trim() || props.record.title, projectChat },
+    project?.title,
+  );
   const navigate = useNavigate();
   const view = useOwnerWindow();
   return (

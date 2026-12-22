@@ -287,6 +287,8 @@ describe("WebPushNotifications", () => {
       yield* register(push, browser.keys);
       yield* update(shell());
       const waiting = shell({
+        projectChat: {},
+        title: "專案主對話",
         pendingBackgroundTasks: [
           {
             taskId: "login-command",
@@ -300,6 +302,7 @@ describe("WebPushNotifications", () => {
       yield* update(waiting);
       const { message } = yield* nextMessage;
       assert.equal(message.title, "Input needed");
+      assert.equal(message.body, "Project · 專案主對話");
       assert.equal(yield* Queue.size(deliveries), 0);
     }).pipe(Effect.scoped),
   );

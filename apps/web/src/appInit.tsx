@@ -1,3 +1,4 @@
+import { projectChatBreadcrumb } from "@t3tools/shared/projectChatTitle";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -188,7 +189,10 @@ function startDocumentTitle(router: AppRouter): void {
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
       projectTitle: project ? (scratchProjectDefaultLabel(project, m) ?? project.title) : null,
-      threadTitle: thread?.title ?? null,
+      threadTitle:
+        thread?.projectChat && project
+          ? projectChatBreadcrumb(thread.title, project.title)
+          : (thread?.title ?? null),
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
           threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread, m),

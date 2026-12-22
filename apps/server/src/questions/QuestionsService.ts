@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import {
   OrchestrationV2AppThreadJson,
   type OrchestrationV2DomainEvent,
@@ -98,7 +99,7 @@ const make = Effect.gen(function* () {
     const question: QuestionListItem = {
       requestId: request.id,
       threadId: thread.id,
-      threadTitle: thread.title,
+      threadTitle: standaloneThreadTitle(thread, row.project_title),
       projectId: thread.projectId,
       projectTitle: row.project_title,
       providerInstanceId: thread.providerInstanceId,

@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import {
   type AuthSessionId,
   type EnvironmentId,
@@ -224,6 +225,11 @@ const make = Effect.gen(function* () {
     const activeSessions = new Set(
       (yield* sessions.listActive()).map((session) => String(session.sessionId)),
     );
+    const project = thread.projectChat ? yield* projects.getById(thread.projectId) : Option.none();
+    const body = standaloneThreadTitle(thread, Option.getOrNull(project)?.title).slice(
+      0,
+      MAX_TITLE_LENGTH,
+    );
     const keys = yield* vapidKeys;
     const results = yield* Effect.forEach(
       subscriptions,
@@ -231,7 +237,7 @@ const make = Effect.gen(function* () {
         if (!activeSessions.has(subscription.sessionId)) return Effect.succeed("gone" as const);
         return sendOne(keys, subscription, {
           title: subscription.labels[kind],
-          body: thread.title.slice(0, MAX_TITLE_LENGTH),
+          body,
           tag: pushTag(`${environmentId}:${thread.id}`),
           path: threadPath(environmentId, thread.id),
         });

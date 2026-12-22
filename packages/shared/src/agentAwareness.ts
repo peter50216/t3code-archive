@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "./projectChatTitle.ts";
 import {
   isListedThreadLineage,
   type EnvironmentId,
@@ -122,6 +123,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "modelSelection"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
+    | "projectChat"
     | "settledOverride"
     | "status"
     | "title"
@@ -173,7 +175,7 @@ export function projectThreadAwarenessV2(
     environmentId,
     threadId: thread.id,
     projectTitle: project.title,
-    threadTitle: thread.title,
+    threadTitle: standaloneThreadTitle(thread, project.title),
     phase,
     headline: headlineForPhase(phase),
     ...(detail === undefined ? {} : { detail }),

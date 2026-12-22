@@ -11,7 +11,7 @@ import { MessagesSquareIcon } from "lucide-react";
 import { useState } from "react";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { newThreadId } from "~/lib/utils";
-import { useDestinationThreadShells } from "~/state/entities";
+import { useDestinationThreadShells, useProject } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
@@ -72,6 +72,7 @@ function StartProjectChat({
   draftId: DraftId | undefined;
 }) {
   const gt = useGT();
+  const projectName = useProject(project)?.title.trim();
   const canOperate = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
   const create = useOrchestrationCommand(threadEnvironment.create);
   const navigate = useNavigate();
@@ -93,7 +94,7 @@ function StartProjectChat({
       input: {
         threadId,
         projectId: project.projectId,
-        title: gt`Project chat`,
+        title: projectName ? gt`${{ projectName }} · Project chat` : gt`Project chat`,
         projectChat: {},
         modelSelection: preferred,
         runtimeMode:

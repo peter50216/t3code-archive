@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import { createProjectEnvironmentAtoms } from "@t3tools/client-runtime/state/projects";
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
@@ -17,7 +21,7 @@ import { environmentShell, environmentSnapshotAtom, expectsPrimaryEnvironment } 
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
 
@@ -26,6 +30,15 @@ export const environmentProjects = createEnvironmentProjectAtoms({
   snapshotAtom: environmentSnapshotAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
+
+export function notificationThreadTitle(
+  registry: AtomRegistry.AtomRegistry,
+  thread: EnvironmentThreadShell,
+): string {
+  if (!thread.projectChat) return thread.title;
+  const project = registry.get(environmentProjects.projectAtom(thread));
+  return standaloneThreadTitle(thread, project?.title);
+}
 
 // Share one lookup across sidebar rows, thread chips and headers without rebuilding it on thread updates.
 export const projectIconFallbacksByKeyAtom = Atom.family((settings: ProjectGroupingSettings) =>

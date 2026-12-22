@@ -1,3 +1,4 @@
+import { projectChatBreadcrumb } from "@t3tools/shared/projectChatTitle";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -156,7 +157,9 @@ export const QuestionThreadSection = memo(function QuestionThreadSection({
           params={{ environmentId: group.environmentId, threadId: group.threadId }}
           className="min-w-0 truncate text-sm font-medium text-foreground underline-offset-2 hover:underline"
         >
-          {group.threadTitle}
+          {group.projectTitle
+            ? projectChatBreadcrumb(group.threadTitle, group.projectTitle)
+            : group.threadTitle}
         </Link>
         {/* A long model name truncates; the age wraps to its own line and stays visible. The
             separator ends the model item, so a wrapped age never starts with it. */}

@@ -343,6 +343,7 @@ it("starts a project chat in one click and preserves the unsent prompt", async (
     const command = dispatchedCommands().find((cmd) => cmd.type === "thread.create");
     expect(command).toMatchObject({
       projectId: PROJECT_ID,
+      title: "render · Project chat",
       modelSelection: primaryModel,
       projectChat: {},
     });

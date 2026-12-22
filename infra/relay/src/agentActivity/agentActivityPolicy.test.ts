@@ -33,6 +33,16 @@ const aggregate = (states: RelayAgentActivityState[]) =>
   makeAggregateState({ activeStates: states, terminalState: null, nowMs: 0 })!;
 
 describe("shared agent activity policy", () => {
+  it("names the project once in mobile alerts", () => {
+    const threadTitle = "Venue · Project chat";
+    const next = aggregate([{ ...state, projectTitle: "Venue", threadTitle, phase: "completed" }]);
+    expect(AgentActivityAlerts.alertForActivityRows(next.activities)).toEqual({
+      title: threadTitle,
+      body: "Done",
+    });
+    expect(androidActivityData(next).activity_body).toBe(`Done: ${threadTitle}`);
+  });
+
   it.each(["waiting_for_approval"] as const)(
     "keeps an older %s ahead of five running rows",
     (phase) => {
