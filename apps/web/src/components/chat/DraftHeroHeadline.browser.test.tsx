@@ -1,3 +1,4 @@
+import "~/index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ProjectId, WS_METHODS } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import {
   PROJECT_ID,
   answerRpc,
   installFakeEnvironment,
+  threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
@@ -106,4 +108,31 @@ it("lays a right-to-left project name out right to left in the project tooltip",
     expect(tooltip.element().closest("[data-slot='tooltip-popup']")).not.toBeNull();
   });
   expect(tooltip.element().closest("[dir]")?.getAttribute("dir")).toBe("rtl");
+});
+
+it("attaches a recent project thread to an unsent draft without opening the old thread", async () => {
+  const source = threadWithHistory("stock decisions", 2);
+  using _environment = installFakeEnvironment([source]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-project-return");
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  store.setPrompt(draftId, "Continue here");
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await page.getByRole("button", { name: "Recent threads", exact: true }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Attach to chat", exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Attach to chat", exact: true }).click();
+  await vi.waitFor(() => {
+    const draft = store.getComposerDraft(draftId);
+    expect(draft?.prompt).toContain("Continue here");
+    expect(draft?.threadContexts.map((record) => record.threadId)).toEqual([source.id]);
+    expect(router.state.location.pathname).toBe(`/draft/${draftId}`);
+  });
 });
