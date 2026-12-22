@@ -4412,6 +4412,9 @@ const make = Effect.gen(function* () {
         ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
         status: result.run.status,
         delivery: result.delivery,
+        ...(result.turnItem?.inputIntent === "turn_start" && result.run.freshContext
+          ? { sessionHandoffReason: result.run.projectChatHandoff ?? "explicit" }
+          : {}),
         ...(result.read === undefined ? {} : { read: result.read }),
       } satisfies OrchestratorMcpThreadSendResult;
     }),

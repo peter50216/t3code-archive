@@ -290,7 +290,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Message a thread within your modes (parent if `readOnly`). Auto starts, steers or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A finished child gets a new `taskId`. Return `link` verbatim. Omit `freshContext` for project chats. T3 starts a new session when idle, at the context limit or on a model switch.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,

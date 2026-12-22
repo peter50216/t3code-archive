@@ -668,7 +668,7 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Start a new provider session without the thread's earlier context, like /clear. Never steers.",
+        "True resets the provider session like /clear. Never steers. Only project chats reset automatically.",
     }),
   ),
   outputSchema: Schema.optional(
@@ -689,6 +689,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   taskId: Schema.optional(NodeId),
   status: OrchestrationV2RunStatus,
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
+  sessionHandoffReason: Schema.optional(Schema.Literals(["idle", "context", "model", "explicit"])),
   /** With `steered`: whether the provider has read the message yet. */
   read: Schema.optional(Schema.Boolean),
 });

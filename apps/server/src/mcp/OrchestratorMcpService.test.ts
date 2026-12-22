@@ -5338,6 +5338,76 @@ describe("OrchestratorMcpService thread stop", () => {
       }),
   );
 
+  it.effect("t3_thread_send reports only the session handoff applied to this message", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const sink = yield* EventSink.EventSinkV2;
+      for (const reason of ["idle", "context", "model", "explicit", undefined] as const) {
+        const id = ThreadId.make(`thread:handoff:${reason}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create:${id}`),
+          threadId: id,
+          projectId: ProjectId.make(`project:${id}`),
+          title: "Session handoff",
+          ...(reason === "explicit" ? {} : { projectChat: {} }),
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* service.sendToThread(client, { threadId: id, message: "Start." });
+        const prior = yield* orchestrator.getThreadProjection(id);
+        const now = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            runUpdatedEvent(1, {
+              ...prior.runs[0]!,
+              status: "completed",
+              startedAt: now,
+              completedAt: now,
+              ...(reason === "model" ? { modelSelection: { instanceId, model: "gpt-5.3" } } : {}),
+            }).event,
+            ...(reason === "context"
+              ? [
+                  {
+                    id: EventId.make(`usage:${id}`),
+                    type: "provider-thread.updated" as const,
+                    threadId: id,
+                    occurredAt: now,
+                    payload: {
+                      ...prior.providerThreads[0]!,
+                      contextUsage: { usedTokens: 120000, maxTokens: 200000 },
+                    },
+                  },
+                ]
+              : []),
+          ],
+        });
+        if (reason === "idle") yield* TestClock.adjust("1 hour");
+        const sent = yield* service.sendToThread(client, {
+          threadId: id,
+          message: "Continue.",
+          ...(reason === "explicit" ? { freshContext: true } : {}),
+        });
+        assert.equal(sent.delivery, "started");
+        if (reason === undefined) assert.notProperty(sent, "sessionHandoffReason");
+        else assert.equal(sent.sessionHandoffReason, reason);
+      }
+    }).pipe(
+      Effect.provide(
+        layerIsolatedMcpEnvironment({
+          name: "mcp-thread-handoff",
+          adapters: [makeStubAdapter(instanceId)],
+        }),
+      ),
+    ),
+  );
+
   it.effect("t3_thread_send refuses a different message under a clientRequestId already used", () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("mcp-thread-send-reused-key");
@@ -5371,27 +5441,32 @@ describe("OrchestratorMcpService thread stop", () => {
           Stream.runDrain,
           Effect.forkScoped,
         );
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("send:work"),
+        const started = yield* service.sendToThread(client, {
           threadId,
-          messageId: MessageId.make("message:work"),
-          text: "work",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-          createdBy: "user",
-          creationSource: "web",
+          message: "work",
+          freshContext: true,
         });
+        assert.equal(started.sessionHandoffReason, "explicit");
         yield* worker.drain();
         yield* Fiber.join(running);
+
+        const steered = yield* service.sendToThread(client, {
+          threadId,
+          message: "Add a note.",
+          mode: "steer",
+        });
+        assert.equal(steered.delivery, "steered");
+        assert.notProperty(steered, "sessionHandoffReason");
 
         const first = yield* service.sendToThread(client, {
           threadId,
           message: "Message A",
+          freshContext: true,
           mode: "queue",
           clientRequestId: "k1",
         });
         assert.equal(first.delivery, "queued");
+        assert.notProperty(first, "sessionHandoffReason");
         yield* orchestrator.dispatch({
           type: "queued-run.edit",
           commandId: CommandId.make("edit:k1"),
@@ -5404,6 +5479,7 @@ describe("OrchestratorMcpService thread stop", () => {
         const retried = yield* service.sendToThread(client, {
           threadId,
           message: "Message A",
+          freshContext: true,
           mode: "queue",
           clientRequestId: "k1",
         });
