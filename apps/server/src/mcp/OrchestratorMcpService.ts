@@ -2374,7 +2374,7 @@ const make = Effect.gen(function* () {
     } satisfies OrchestratorMcpDelegateTaskResult;
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) ||
-      task.projectWork === true ||
+      (task.projectWork === true && !task.wakeImmediately) ||
       task.completionDelivery?.state === "disposed"
         ? result
         : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
@@ -3518,10 +3518,11 @@ const make = Effect.gen(function* () {
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              // Async delegations wake the parent on every child terminal; wait
-              // delegations deliver through the blocking tool call until `awaitTask`
-              // gives up the wait (timeout, cancelled call) and upgrades the wake.
+              // A blocking wait delivers the result until awaitTask times out or the caller cancels it.
               completionWake: input.mode === "wait" ? "settled_only" : "always",
+              ...(parent.thread.projectChat && input.mode !== "wait" && input.wakeImmediately
+                ? { wakeImmediately: true as const }
+                : {}),
             })
             .pipe(
               Effect.mapError((error) =>
@@ -4288,16 +4289,38 @@ const make = Effect.gen(function* () {
         operation: "thread-send",
       });
       const commandId = stableCommandId({ scope, requestKey: key, operation: "thread-send" });
-      if (
-        (parent?.thread.projectChat || target.thread.projectChat) &&
+      if (target.thread.projectChat && !(yield* threadManagement.hasReceipt(commandId))) {
+        const workerError = () =>
+          failure(
+            "thread_not_sendable",
+            "Report to your project chat through normal task completion. Do not use t3_thread_send.",
+          );
+        const linked = scope.client?.senderThread;
+        if (linked) {
+          const { subagents } = yield* loadThreadRecords(target.thread.id, ["subagents"], {
+            subagentRemoteChild: linked,
+          });
+          if (subagents.some((task) => task.projectWork)) return yield* workerError();
+        }
+        let lineage = parent?.thread.lineage;
+        const visited = new Set<ThreadId>();
+        while (lineage?.relationshipToParent === "subagent" && lineage.parentThreadId) {
+          const id = lineage.parentThreadId;
+          if (id === target.thread.id) return yield* workerError();
+          if (visited.has(id))
+            return yield* failure("thread_not_sendable", "Invalid worker lineage.");
+          visited.add(id);
+          const ancestor = yield* threadManagement
+            .getThreadShell(id)
+            .pipe(Effect.mapError(threadManagementFailure));
+          if (!ancestor) break;
+          lineage = ancestor.lineage;
+        }
+      } else if (
+        parent?.thread.projectChat &&
+        !target.thread.projectChat &&
         !(yield* threadManagement.hasReceipt(commandId))
       ) {
-        if (target.thread.projectChat) {
-          return yield* failure(
-            "thread_not_sendable",
-            "A project chat reads results on the next user turn. Finish the work in your own thread.",
-          );
-        }
         if (
           target.thread.lineage.relationshipToParent !== "subagent" ||
           target.thread.lineage.parentThreadId !== parent?.thread.id ||
@@ -4430,7 +4453,7 @@ const make = Effect.gen(function* () {
             task.origin === "app_owned" &&
             task.threadId === parent.thread.id &&
             task.childThreadId === input.threadId &&
-            task.projectWork !== true &&
+            (!task.projectWork || task.wakeImmediately) &&
             task.completionDelivery?.state !== "disposed" &&
             (result.run?.delegatedTaskId !== undefined || task.result === null),
         );

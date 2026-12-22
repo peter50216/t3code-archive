@@ -1201,7 +1201,7 @@ function delegatedCompletionWakeDetail(
         task === undefined
           ? `Delegated task ${taskId} reached a terminal state`
           : `Delegated task ${title ? `"${title}" ` : ""}[${task.status}]${thread} (…${taskId.slice(-4)})`;
-      if (task?.result != null) {
+      if (task?.result != null && !task.projectWork) {
         const detail = `${label}:\n${task.result}`;
         const bytes = Buffer.byteLength(detail);
         if (bytes <= remainingBytes) {
@@ -3232,7 +3232,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
       const followsCurrent = followsCurrentConversation(queuedMessage);
-      const freshContext = queuedRun.freshContext === true;
+      // The previous turn can exhaust the context or expire while this message waits.
+      const projectHandoff =
+        projection.thread.projectChat &&
+        !queuedRun.freshContext &&
+        (queuedMessage.delegatedCompletion !== undefined ||
+          queuedMessage.creationSource === "mcp") &&
+        !queuedMessage.text.trimStart().startsWith("/")
+          ? projectChatHandoff(projection, modelSelection, now)
+          : undefined;
+      const freshContext = queuedRun.freshContext === true || projectHandoff !== undefined;
       // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
       const supersededForkTransfer =
         freshContext && queuedMessage.scheduledTaskId === undefined
@@ -3378,7 +3387,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       // A busy session left behind by a user's fresh run would wake on its background work and
       // take turns outside the new conversation, so it ends; its release reports that work.
-      const endsBusySessions = freshContext && queuedMessage.scheduledTaskId === undefined;
+      const endsBusySessions =
+        freshContext &&
+        queuedMessage.scheduledTaskId === undefined &&
+        projectHandoff === undefined &&
+        queuedRun.projectChatHandoff === undefined;
       const busySessionIds = new Set<ProviderSessionId>();
       for (const session of endsBusySessions ? [] : releasableSessions) {
         if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) {
@@ -3671,6 +3684,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : "automatic-queue";
       const startingRun: OrchestrationV2Run = {
         ...queuedRun,
+        ...(projectHandoff === undefined
+          ? {}
+          : { freshContext: true, projectChatHandoff: projectHandoff }),
         providerThreadId: queuedProviderThread.id,
         ordinal,
         status: "starting",
@@ -9215,14 +9231,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const chat = projection.thread.projectChat;
     const projectTurn =
       chat &&
-      command.createdBy === "user" &&
+      (command.createdBy === "user" ||
+        command.delegatedCompletion !== undefined ||
+        command.creationSource === "mcp") &&
       command.scheduledTaskId === undefined &&
       command.manualContinuationOfRunId === undefined &&
       command.restartContinuationOfRunId === undefined &&
       command.usageLimitContinuationOfRunId === undefined &&
       command.notification === undefined &&
       !command.text.trimStart().startsWith("/") &&
-      dispatchMode.type === "start_immediately" &&
+      (dispatchMode.type === "start_immediately" || dispatchMode.type === "queue_after_active") &&
       !hasLiveRun(projection);
     if (projectTurn && Option.isSome(providerRegistry)) {
       modelSelection = resolveProjectChatModelSelection({
@@ -11892,6 +11910,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection: command.modelSelection,
         ...(parentProjection.thread.projectChat ? { projectWork: true as const } : {}),
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
+        ...(command.wakeImmediately ? { wakeImmediately: true as const } : {}),
         status: "running",
         result: null,
         startedAt: now,
@@ -12175,6 +12194,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       prompt: command.text,
       title: child.title,
       projectWorkUsage: undefined,
+      wakeImmediately: undefined,
       ...(parent.thread.projectChat ? { projectWork: true as const } : {}),
       completionWake: "always",
       completionDelivery: { state: "pending", observedByRunId: null },
@@ -12576,6 +12596,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection: command.modelSelection,
         ...(parentProjection.thread.projectChat ? { projectWork: true as const } : {}),
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
+        ...(command.wakeImmediately ? { wakeImmediately: true as const } : {}),
         status,
         result: null,
         startedAt: now,
@@ -18156,8 +18177,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
     }
     const cohort = input.parentRun?.delegatedCompletion;
+    // The project brief includes intermediate results. Only the last worker needs a delivery.
+    const deferToSibling =
+      input.task.projectWork &&
+      !input.task.wakeImmediately &&
+      input.task.completionWake !== "settled_only" &&
+      input.parentRun !== undefined &&
+      (yield* mapDelegatedCompletionError(
+        projectionStore.getThreadRecords(input.task.threadId, ["subagents"], {
+          subagentRunIds: [input.parentRun.id],
+          subagentStatuses: ["idle", "pending", "running", "waiting"],
+        }),
+      )).subagents.some(
+        (other) =>
+          other.id !== input.task.id &&
+          other.projectWork &&
+          other.completionWake !== "settled_only",
+      );
     if (
-      input.task.projectWork === true ||
+      deferToSibling ||
       input.parentRun === undefined ||
       input.parentProjection.thread.archivedAt !== null ||
       input.parentProjection.thread.deletedAt !== null ||

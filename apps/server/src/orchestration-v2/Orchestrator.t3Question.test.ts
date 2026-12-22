@@ -1067,7 +1067,7 @@ const noticeStates = (threadId: ThreadId) =>
   );
 
 /** Sends a user message that starts a turn now, as the composer does on an idle thread. */
-const sendMessage = (threadId: ThreadId, key: string, text: string) =>
+const sendMessage = (threadId: ThreadId, key: string, text: string, senderThreadId?: ThreadId) =>
   Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
     orchestrator.dispatch({
       type: "message.dispatch",
@@ -1077,8 +1077,9 @@ const sendMessage = (threadId: ThreadId, key: string, text: string) =>
       text,
       attachments: [],
       dispatchMode: { type: "start_immediately" },
-      createdBy: "user",
-      creationSource: "web",
+      createdBy: senderThreadId ? "agent" : "user",
+      creationSource: senderThreadId ? "mcp" : "web",
+      ...(senderThreadId ? { senderThreadId } : {}),
     }),
   );
 
@@ -1402,13 +1403,13 @@ ${colorAnswer("request:answered", "Blue")}`,
   }),
 );
 
-/** Starts the next turn of an idle thread with a user message and waits until it runs. */
-const startNextTurn = (threadId: ThreadId, key: string, text: string) =>
+/** Starts the next turn of an idle thread and waits until it runs. */
+const startNextTurn = (threadId: ThreadId, key: string, text: string, senderThreadId?: ThreadId) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
     const running = yield* nextEvent(turnRunning);
-    yield* sendMessage(threadId, key, text);
+    yield* sendMessage(threadId, key, text, senderThreadId);
     // The harness runs no run-end reactor, and a queued turn starts after a short delay.
     yield* worker.drain();
     yield* orchestrator.resumeQueuedRuns;
@@ -1422,9 +1423,9 @@ const startNextTurn = (threadId: ThreadId, key: string, text: string) =>
     )!;
   });
 
-it.effect(
-  "a project chat keeps worker results without a wake and carries them into a bounded cold turn",
-  () =>
+it.effect.each([false, true])(
+  "a project chat wakes for a worker batch and refreshes cold turns (wakeImmediately: %s)",
+  (wakeImmediately) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("project-chat");
       const recorder = turnRecorder();
@@ -1439,24 +1440,30 @@ it.effect(
         assert.isTrue(Exit.isFailure(duplicate));
         const parentRun = yield* startNextTurn(parentThreadId, "first", "Find a venue");
         assert.include(recorder.inputs[0]!.message.text, "Publish the guide");
-        const running = yield* nextEvent(turnRunning);
-        yield* orchestrator.dispatch({
-          type: "delegated_task.request",
-          commandId: CommandId.make("delegate:project-chat"),
-          parentThreadId,
-          parentRunId: parentRun.id,
-          parentNodeId: parentRun.rootNodeId!,
-          task: "Check venues",
-          title: "Venue shortlist",
-          completionWake: "always",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          createdBy: "agent",
-          creationSource: "mcp",
-        });
-        yield* worker.drain();
-        yield* Fiber.join(running);
+        const delegate = (name: string, immediate: boolean) =>
+          Effect.gen(function* () {
+            const running = yield* nextEvent(turnRunning);
+            yield* orchestrator.dispatch({
+              type: "delegated_task.request",
+              commandId: CommandId.make(`delegate:project-chat:${name}`),
+              ...(immediate ? { wakeImmediately: true as const } : {}),
+              parentThreadId,
+              parentRunId: parentRun.id,
+              parentNodeId: parentRun.rootNodeId!,
+              task: "Check venues",
+              title: "Venue shortlist",
+              completionWake: "always",
+              modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              createdBy: "agent",
+              creationSource: "mcp",
+            });
+            yield* worker.drain();
+            yield* Fiber.join(running);
+          });
+        yield* delegate("venues", false);
+        yield* delegate("availability", wakeImmediately);
         assert.include(recorder.inputs[1]!.message.text, "Check venues");
         assert.notInclude(recorder.inputs[1]!.message.text, "Publish the guide");
         const child = yield* orchestrator.getThreadProjection(recorder.inputs[1]!.threadId);
@@ -1539,36 +1546,65 @@ it.effect(
           commandId: CommandId.make("pin:project-reference"),
           projectChat: { focus: "Publish the guide", pinnedThreadIds: [reference] },
         });
-        assert.lengthOf(recorder.inputs, 2);
+        assert.lengthOf(recorder.inputs, 3);
         yield* finishTurn(recorder, 0, parentRun.id);
+        const sibling = yield* orchestrator.getThreadProjection(recorder.inputs[2]!.threadId);
+        const wake = yield* nextEvent(
+          (event) => event.type === "run.created" && event.threadId === parentThreadId,
+        );
+        yield* finishTurn(recorder, 2, sibling.runs[0]!.id);
+        yield* orchestrator.recoverDelegatedTasks;
+        const partial = yield* orchestrator.getThreadProjection(parentThreadId);
+        const early = partial.runs[0]?.delegatedCompletion?.delivery;
+        if (wakeImmediately) {
+          yield* Fiber.join(wake);
+          const woken = yield* orchestrator.getThreadProjection(parentThreadId);
+          assert.deepEqual(woken.messages.at(-1)?.delegatedCompletion?.taskIds, [
+            partial.subagents.find((task) => task.childThreadId === sibling.thread.id)!.id,
+          ]);
+          return;
+        }
+        assert.isNull(early ?? null);
+        assert.lengthOf(partial.runs, 1);
+        yield* TestClock.adjust("61 minutes");
+        const waking = yield* nextEvent(turnRunning);
         yield* finishTurn(recorder, 1, child.runs[0]!.id);
         yield* orchestrator.recoverDelegatedTasks;
+        yield* Fiber.join(wake);
         yield* orchestrator.resumeQueuedRuns;
         yield* worker.drain();
-        const idle = yield* orchestrator.getThreadProjection(parentThreadId);
-        assert.equal(idle.subagents[0]?.status, "completed");
-        assert.lengthOf(idle.runs, 1);
-        assert.lengthOf(recorder.inputs, 2);
-        yield* TestClock.adjust("61 minutes");
-        const next = yield* startNextTurn(parentThreadId, "return", "What did we find?");
+        assert.lengthOf(recorder.inputs, 4);
+        yield* Fiber.join(waking);
+        const resumed = yield* orchestrator.getThreadProjection(parentThreadId);
+        assert.lengthOf(resumed.runs, 2);
+        const next = resumed.runs.at(-1)!;
         assert.equal(next.projectChatHandoff, "idle");
         assert.isTrue(next.freshContext);
-        const input = recorder.inputs[2]!.message.text;
+        const input = recorder.inputs[3]!.message.text;
         assert.include(input, "Find a venue");
         assert.include(input, "Venue shortlist");
         assert.include(input, "Room B on Saturday");
         assert.notInclude(input, "End of report.");
         assert.include(input, "Bring the projector.");
         assert.include(input, '"old":true');
-        assert.isAtMost(Buffer.byteLength(input), 8300);
-        const resumed = yield* orchestrator.getThreadProjection(parentThreadId);
-        assert.equal(resumed.messages.at(-1)?.text, "What did we find?");
+        assert.equal(resumed.messages.at(-1)?.delegatedCompletion?.parentRunId, parentRun.id);
         assert.isAtMost(resumed.attempts.at(-1)!.preparedInputBytes!.projectChat!, 8192);
-        yield* finishTurn(recorder, 2, next.id);
+        yield* finishTurn(recorder, 3, next.id);
+        yield* TestClock.adjust("61 minutes");
+        const sent = yield* startNextTurn(
+          parentThreadId,
+          "project-send",
+          "Check the date.",
+          reference,
+        );
+        assert.equal(sent.projectChatHandoff, "idle");
+        assert.isTrue(sent.freshContext);
+        assert.include(recorder.inputs[4]!.message.text, "Find a venue");
+        yield* finishTurn(recorder, 4, sent.id);
         const warm = yield* startNextTurn(parentThreadId, "warm", "Can you confirm the time?");
         assert.isUndefined(warm.projectChatHandoff);
-        assert.notInclude(recorder.inputs[3]!.message.text, "Room B on Saturday");
-        yield* finishTurn(recorder, 3, warm.id);
+        assert.notInclude(recorder.inputs[5]!.message.text, "Room B on Saturday");
+        yield* finishTurn(recorder, 5, warm.id);
         yield* orchestrator.dispatch({
           type: "thread.archive",
           threadId: parentThreadId,

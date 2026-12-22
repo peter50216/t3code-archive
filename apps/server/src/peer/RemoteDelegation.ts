@@ -435,6 +435,9 @@ const make = Effect.gen(function* () {
           modelSelection: launched.modelSelection,
           remoteChild,
           completionWake: input.mode === "wait" ? "settled_only" : "always",
+          ...(parent.thread.projectChat && input.mode !== "wait" && input.wakeImmediately
+            ? { wakeImmediately: true as const }
+            : {}),
         })
         .pipe(
           // The cause goes to the log; the caller learns only that recording failed.

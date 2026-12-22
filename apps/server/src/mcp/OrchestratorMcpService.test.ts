@@ -3026,7 +3026,64 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           dispatchMode: { type: "start_immediately" },
         });
         const request = { task: "Review the guide.", role: "review", mode: "async" } as const;
-        const worker = yield* service.delegateTask(scope, { task: "Write the guide." });
+        const worker = yield* service.delegateTask(scope, {
+          task: "Write the guide.",
+          wakeImmediately: true,
+        });
+        assert.equal(worker.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+        const from = (threadId: ThreadId) => ({
+          ...scope,
+          thread: { ...scope.thread!, threadId },
+        });
+        const nested = yield* service.delegateTask(from(worker.childThreadId!), {
+          task: "Check references.",
+        });
+        for (const sender of [worker.childThreadId!, nested.childThreadId!]) {
+          const refused = yield* service
+            .sendToThread(from(sender), {
+              threadId: parentThreadId,
+              message: "My result.",
+            })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "thread_not_sendable");
+          assert.include(refused.message, "normal task completion");
+        }
+        const external = ThreadId.make("thread:external");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("external:create"),
+          threadId: external,
+          projectId: ProjectId.make("project:other"),
+          title: "External",
+          modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("external:start"),
+          threadId: external,
+          messageId: MessageId.make("external:message"),
+          text: "Send the update.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const incoming = yield* service.sendToThread(from(external), {
+          threadId: parentThreadId,
+          message: "The guide is ready.",
+          mode: "queue",
+        });
+        assert.equal(incoming.delivery, "queued");
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(parentThreadId)).messages.at(-1)?.senderThreadId,
+          external,
+        );
         assert.deepEqual(
           (yield* orchestrator.getThreadProjection(worker.childThreadId!)).thread.modelSelection,
           reviewModel,

@@ -121,8 +121,10 @@ Use **Questions** in the chat to answer project questions and approve requests f
 If you must enter a secret, follow the link to the worker.
 The shared inbox still lists questions that let the agent continue.
 
-Send new requests from the chat. A worker cannot start a new turn in the project chat with `t3_thread_send`.
-Results appear without another coordinator turn. After an hour away, your next message starts a new provider session.
+The coordinator reviews results when the last async worker from a turn finishes.
+It can request an earlier wake for an individual worker with `wakeImmediately: true` in `delegate_task`.
+Other threads can send messages to the project chat with `t3_thread_send`. Its own workers report through task completion.
+After an hour of inactivity, the next message or worker wake starts a new provider session.
 The project chat keeps the visible history. The new session gets a short brief, which can omit details.
 The limit on the brief does not limit what a worker spends.
 

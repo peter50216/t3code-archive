@@ -200,6 +200,10 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  wakeImmediately: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "For async project chat tasks, wake the coordinator when this worker finishes, even if others are active.",
+  }),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
