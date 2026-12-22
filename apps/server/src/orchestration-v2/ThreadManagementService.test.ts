@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2TurnItem,
   ProjectId,
@@ -160,6 +161,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
 it.effect(
   "refuses continuation dispatch on a project-disabled instance but allows replaying an accepted command",
   () => {
+    const targetProjectId = ProjectId.make("project:other");
     const projectId = ProjectId.make("project:thread-management:chokepoint");
     const threadId = ThreadId.make("thread:thread-management:chokepoint");
     const instanceId = ProviderInstanceId.make("codex_work");
@@ -168,6 +170,7 @@ it.effect(
       settings: {
         providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
         projectSettingsOverrides: {
+          [targetProjectId]: { providerInstances: { [instanceId]: { enabled: false } } },
           [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
         },
       },
@@ -211,6 +214,24 @@ it.effect(
       );
       expect(error).toMatchObject({ projectId, instanceId });
       expect((yield* orchestrator.getThreadProjection(threadId)).runs).toHaveLength(0);
+
+      const delegationError = yield* Effect.flip(
+        threads.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("delegate-disabled"),
+          parentThreadId: threadId,
+          parentRunId: RunId.make("run:parent"),
+          parentNodeId: NodeId.make("node:parent"),
+          targetProjectId,
+          task: "Review.",
+          modelSelection: { instanceId, model: "test" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        }),
+      );
+      expect(delegationError).toMatchObject({ projectId: targetProjectId, instanceId });
 
       const replayCommandId = CommandId.make("command:chokepoint:replay");
       yield* receipts.insertIfAbsent({

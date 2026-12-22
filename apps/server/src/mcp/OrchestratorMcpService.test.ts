@@ -2770,6 +2770,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ]) {
             yield* git.execute({ operation: "delegate-base-test", cwd: workspaceRoot, args });
           }
+          const targetProjectId = ProjectId.make("project:other");
+          const targetRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-other-" });
+          yield* git.execute({
+            operation: "delegate-target",
+            cwd: targetRoot,
+            args: ["clone", "--branch", "main", workspaceRoot, "."],
+          });
+          const targetHead = yield* git.resolveCommit({ cwd: targetRoot, revision: "HEAD" });
           const commands: Array<OrchestrationV2ServerCommand> = [];
           const task = makeSubagent({
             id: taskId,
@@ -2794,20 +2802,78 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               "release",
               "the child's workspace names only the parent's commit, so other repositories fall back to their default branch",
             );
+            const missing = yield* Effect.flip(
+              service.delegateTask(scope, {
+                task: "Review a missing project.",
+                target: { projectId: ProjectId.make("missing") },
+              }),
+            );
+            assert.equal(missing.code, "invalid_request");
+            const target = {
+              projectId: targetProjectId,
+              driverKind: ProviderDriverKind.make("codex"),
+              model: "target-only",
+            };
+            yield* service.delegateTask(scope, {
+              task: "Review the shared checkout.",
+              target,
+              clientRequestId: "other-shared",
+            });
+            assert.deepInclude(commands[1], {
+              targetProjectId,
+              parentThreadId,
+              modelSelection: { instanceId: codexInstanceId, model: "target-only" },
+            });
+            assert.notProperty(commands[1], "workspaceStrategy");
+            yield* service.delegateTask(scope, {
+              task: "Review the other repository.",
+              target,
+              isolation: "worktree",
+              clientRequestId: "other-worktree",
+            });
+            assert.deepInclude(commands[2], {
+              targetProjectId,
+              parentThreadId,
+              workspaceStrategy: {
+                type: "worktree",
+                baseRef: targetHead.commitSha,
+                startFromOrigin: false,
+              },
+            });
           }).pipe(
             Effect.provide(
               layerOrchestratorMcp({
                 providers: [
-                  providerSnapshot({
-                    instanceId: codexInstanceId,
-                    driver: ProviderDriverKind.make("codex"),
-                    model: "gpt-5.4",
-                  }),
+                  {
+                    ...providerSnapshot({
+                      instanceId: codexInstanceId,
+                      driver: ProviderDriverKind.make("codex"),
+                      model: "gpt-5.4",
+                    }),
+                    workspaceSnapshots: [
+                      {
+                        cwd: targetRoot,
+                        checkedAt: "2026-01-01T00:00:00Z",
+                        slashCommands: [],
+                        skills: [],
+                        models: [
+                          {
+                            slug: "target-only",
+                            name: "Target",
+                            isCustom: false,
+                            capabilities: null,
+                          },
+                        ],
+                      },
+                    ],
+                  },
                 ],
                 adapterInstanceIds: [codexInstanceId],
                 wrapThreads: (real) =>
                   ThreadManagementService.ThreadManagementService.of({
                     ...real,
+                    isProviderInstanceEnabledForProject: (input) =>
+                      Effect.succeed(input.projectId === targetProjectId),
                     hasReceipt: () => Effect.succeed(false),
                     getThreadRecords: (threadId) =>
                       Effect.succeed(
@@ -2816,7 +2882,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                               const parent = parentProjection(commands.length > 0 ? [task] : []);
                               return {
                                 ...parent,
-                                thread: { ...parent.thread, worktreePath: null, branch: "release" },
+                                thread: {
+                                  ...parent.thread,
+                                  archivedAt: null,
+                                  worktreePath: workspaceRoot,
+                                  branch: "release",
+                                },
                               };
                             })()
                           : childProjection,
@@ -2833,10 +2904,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 wrapProjects: (real) =>
                   ProjectService.ProjectService.of({
                     ...real,
-                    getById: () =>
-                      Effect.succeedSome(
-                        makeProject({ id: projectId, title: "parent", workspaceRoot }),
-                      ),
+                    getById: (id) =>
+                      id === projectId || id === targetProjectId
+                        ? Effect.succeedSome(
+                            makeProject({
+                              id,
+                              title: "Repository",
+                              workspaceRoot: id === projectId ? workspaceRoot : targetRoot,
+                            }),
+                          )
+                        : Effect.succeedNone,
                   }),
                 wrapThreadLaunch: (real) =>
                   ThreadLaunchService.ThreadLaunchService.of({
@@ -5435,9 +5512,17 @@ describe("OrchestratorMcpService thread stop", () => {
           yield* worker.drain();
           yield* Fiber.join(parentRunning);
           const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+          const targetProjectId = ProjectId.make("project:cancel-target");
+          yield* (yield* ProjectService.ProjectService).create({
+            commandId: CommandId.make("create-cancel-target"),
+            projectId: targetProjectId,
+            title: "Target",
+            workspaceRoot: cwd,
+          });
           const childRunning = yield* turnRunning();
           yield* orchestrator.dispatch({
             type: "delegated_task.request",
+            targetProjectId,
             commandId: CommandId.make("delegate"),
             parentThreadId,
             parentRunId: parentRun.id,

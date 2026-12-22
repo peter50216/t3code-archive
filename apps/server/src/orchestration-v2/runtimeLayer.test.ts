@@ -2209,6 +2209,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const eventSink = yield* EventSink.EventSinkV2;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const now = yield* DateTime.now;
+      const targetProjectId = ProjectId.make("runtime-question-worker-project");
+      yield* seedProject({
+        projectId: targetProjectId,
+        title: "Worker",
+        workspaceRoot: process.cwd(),
+        defaultModelSelection: null,
+        createdAt: "2026-09-07T00:00:00.000Z",
+      });
       const delegate = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
         yield* orchestrator.dispatch({
           type: "thread.create",
@@ -2245,6 +2253,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           parentRunId: parentRun.id,
           parentNodeId: parentRun.rootNodeId!,
           task: "Research the sources.",
+          targetProjectId,
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",

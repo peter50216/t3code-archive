@@ -49,6 +49,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -149,6 +150,7 @@ describe("orchestrator MCP toolkit", () => {
     Effect.gen(function* () {
       const result = longFollowupResult;
       const cwd = yield* checkpointWorkspace("delegated-task-status");
+      const targetProjectId = ProjectId.make("project:other");
       const rawTranscript = yield* readDelegatedTaskStatusTranscript(result);
       const transcript = yield* CodexOrchestratorReplayHarness.decodeTranscript(
         materializeReplayTranscriptWorkspace(rawTranscript, cwd),
@@ -238,6 +240,12 @@ describe("orchestrator MCP toolkit", () => {
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const server = yield* McpServer.McpServer;
+        yield* (yield* ProjectService.ProjectService).create({
+          commandId: CommandId.make("create-target-project"),
+          projectId: targetProjectId,
+          title: "Target",
+          workspaceRoot: cwd,
+        });
         const parentCreate = yield* orchestrator.dispatch({
           type: "thread.create",
           createdBy: "user",
@@ -249,7 +257,7 @@ describe("orchestrator MCP toolkit", () => {
           modelSelection: codexSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
-          branch: null,
+          branch: "parent",
           worktreePath: cwd,
         });
         yield* orchestrator.dispatch({
@@ -308,6 +316,7 @@ describe("orchestrator MCP toolkit", () => {
         const delegatedCall = yield* invoke("delegate_task", {
           task: delegatedPrompt,
           target: {
+            projectId: targetProjectId,
             providerInstanceId: codexInstanceId,
             model: codexModel,
           },
@@ -360,6 +369,12 @@ describe("orchestrator MCP toolkit", () => {
         const delegatedChild = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),
         );
+        expect(delegatedChild.thread).toMatchObject({
+          projectId: targetProjectId,
+          branch: null,
+          worktreePath: null,
+          lineage: { parentThreadId },
+        });
         expect(delegatedChild.thread.lineage.relationshipToParent).toBe("subagent");
         expect(isProviderNativeSubagentThread(delegatedChild.thread)).toBe(false);
         const followupStartSequence = yield* orchestrator.getThreadEventSequence(

@@ -1044,6 +1044,9 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
             dir={textDirection(threadTitle)}
           >
+            {isSubagent && project && project.id !== currentThread?.projectId && (
+              <span className="text-muted-foreground">{project.title} / </span>
+            )}
             {threadTitle}
           </span>
         </span>
