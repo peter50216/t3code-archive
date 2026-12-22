@@ -1,3 +1,4 @@
+import { projectChatNote } from "./projectChat.ts";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import {
   classifyCodexManagedError,
@@ -2111,7 +2112,26 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      const projectContext =
+        projection.thread.projectChat &&
+        !slashCommand &&
+        !goalCommand &&
+        !compactionMessageIds().has(run.userMessageId) &&
+        run.restartContinuationOfRunId === undefined
+          ? projectChatNote(
+              projection.thread.projectChat,
+              yield* projectionStore.projectChatRecords(
+                projection.thread,
+                run,
+                run.freshContext || previous == null
+                  ? null
+                  : DateTime.formatIso(previous.requestedAt),
+              ),
+              yield* DateTime.now,
+            )
+          : "";
       const turnContext = [
+        projectContext,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE
@@ -3222,6 +3242,7 @@ export const layer: Layer.Layer<
         preparedInputBytes: {
           prompt: Buffer.byteLength(promptText),
           turnNotes: slashCommand ? 0 : Buffer.byteLength(turnContext),
+          ...(projectContext ? { projectChat: Buffer.byteLength(projectContext) } : {}),
           outputInstructions: Buffer.byteLength(userText.slice(promptText.length)),
         },
         startedModes: {

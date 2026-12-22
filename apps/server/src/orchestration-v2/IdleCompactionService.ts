@@ -67,6 +67,7 @@ export const make = Effect.gen(function* () {
       while (true) {
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
+        if (thread.projectChat) return;
         const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
           ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
           : thread.providerInstanceId === "claudeAgent";
@@ -79,6 +80,12 @@ export const make = Effect.gen(function* () {
             thread.projectId,
             thread.providerInstanceId,
           )
+        )
+          return;
+        if (
+          thread.lineage.relationshipToParent === "subagent" &&
+          thread.lineage.parentThreadId &&
+          (yield* projections.getThread(thread.lineage.parentThreadId)).projectChat
         )
           return;
         const nextRunMs = yield* nextScheduledRunMs(threadId, run.userMessageId);

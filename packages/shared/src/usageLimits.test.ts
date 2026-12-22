@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -21,6 +22,7 @@ import {
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
+  resolveProjectChatModelSelection,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
@@ -73,6 +75,47 @@ describe("new thread model fallback", () => {
     providers: [limited, available],
     now,
   };
+  it("routes only between the project chat models and keeps manual overrides", () => {
+    const model = (slug: string) => ({ slug, name: slug, isCustom: false, capabilities: null });
+    const alternate = { ...fallback, options: [{ id: "effort", value: "medium" }] };
+    const chat = { primaryModel: selection, fallbackModel: alternate };
+    const selected = { ...selection, options: [{ id: "reasoningEffort", value: "low" }] };
+    const input = {
+      chat,
+      current: selection,
+      selected,
+      providers: [
+        { ...limited, models: [model(selection.model)] },
+        { ...available, models: [model(fallback.model)] },
+      ],
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [selection.instanceId]: { driver: limited.driver, enabled: true, config: {} },
+          [fallback.instanceId]: { driver: available.driver, enabled: true, config: {} },
+        },
+      },
+      projectId: ProjectId.make("project"),
+      now,
+    };
+    expect(resolveProjectChatModelSelection(input)).toEqual(alternate);
+    expect(
+      resolveProjectChatModelSelection({ ...input, providers: input.providers.slice(0, 1) }),
+    ).toBe(selected);
+    const manual = { ...selection, model: "manual" };
+    expect(resolveProjectChatModelSelection({ ...input, selected: manual })).toBe(manual);
+    const afterReset = Date.parse(window.resetsAt);
+    expect(
+      resolveProjectChatModelSelection({
+        ...input,
+        now: afterReset,
+        current: alternate,
+        selected: alternate,
+      }),
+    ).toEqual(selection);
+    expect(resolveProjectChatModelSelection({ ...input, now: afterReset })).toBe(selected);
+  });
+
   it.each([
     ["exhausted default", {}, fallback],
     ["explicit selection", { explicitSelection: selection }, selection],

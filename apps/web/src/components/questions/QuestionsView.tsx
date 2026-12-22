@@ -90,9 +90,17 @@ export function QuestionsPage() {
 }
 
 /** Open questions grouped by thread, oldest first. */
-export function QuestionsView({ sources }: { readonly sources: ReadonlyArray<QuestionSource> }) {
+export function QuestionsView({
+  sources,
+  projectId,
+}: {
+  readonly sources: ReadonlyArray<QuestionSource>;
+  readonly projectId?: ProjectId;
+}) {
   const gt = useGT();
-  const groups = groupOpenQuestions(sources);
+  const groups = groupOpenQuestions(sources).filter(
+    (group) => projectId === undefined || group.projectId === projectId,
+  );
   const loading = groups.length === 0 && sources.some((source) => source.result._tag === "Initial");
   if (groups.length === 0) {
     return (

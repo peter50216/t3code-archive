@@ -1,4 +1,6 @@
 import * as Equal from "effect/Equal";
+import { resolveProjectChatModelSelection } from "@t3tools/shared/usageLimits";
+import { readEnvironmentProviders } from "~/state/environments";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -1167,7 +1169,7 @@ export function useComposerSend(input: ComposerSendInput) {
       projectIsGitRepo,
       plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
-      resumeCompactionTokens,
+      resumeCompactionTokens: activeThread.projectChat ? null : resumeCompactionTokens,
       keepFullHistory,
       phase,
       dispatchMode,
@@ -1747,6 +1749,20 @@ export function useComposerSend(input: ComposerSendInput) {
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
+      const chat = activeThread.projectChat;
+      const config = chat ? readEnvironmentPresentation(environmentId)?.serverConfig : null;
+      const turnSelection =
+        chat && config && phase !== "running" && !outgoingMessageText.trimStart().startsWith("/")
+          ? resolveProjectChatModelSelection({
+              chat,
+              current: activeThread.modelSelection,
+              selected: ctxSelectedModelSelection,
+              settings: config.settings,
+              providers: readEnvironmentProviders(environmentId) ?? [],
+              projectId: activeProject.id,
+              now: Date.parse(messageCreatedAt),
+            })
+          : ctxSelectedModelSelection;
       const launch = startThreadTurn({
         environmentId,
         input: {
@@ -1762,7 +1778,7 @@ export function useComposerSend(input: ComposerSendInput) {
               ),
             }),
           },
-          modelSelection: ctxSelectedModelSelection,
+          modelSelection: turnSelection,
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,

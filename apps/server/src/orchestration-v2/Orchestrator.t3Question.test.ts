@@ -316,7 +316,11 @@ const sizeQuestion: OrchestrationV2UserInputQuestion = {
   options: [{ label: "Small", description: "Fits in a pocket" }],
 };
 
-const createThread = (threadId: ThreadId, worktreePath: string | null = null) =>
+const createThread = (
+  threadId: ThreadId,
+  worktreePath: string | null = null,
+  projectChat = false,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* orchestrator.dispatch({
@@ -325,6 +329,7 @@ const createThread = (threadId: ThreadId, worktreePath: string | null = null) =>
       threadId,
       projectId: ProjectId.make("project:t3-question"),
       title: "Question thread",
+      ...(projectChat ? { projectChat: { focus: "Publish the guide" } } : {}),
       modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -1416,6 +1421,164 @@ const startNextTurn = (threadId: ThreadId, key: string, text: string) =>
       (candidate) => candidate.userMessageId === `message:${key}`,
     )!;
   });
+
+it.effect(
+  "a project chat keeps worker results without a wake and carries them into a bounded cold turn",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("project-chat");
+      const recorder = turnRecorder();
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const parentThreadId = ThreadId.make("thread:project-chat");
+        yield* createThread(parentThreadId, null, true);
+        const duplicate = yield* Effect.exit(
+          createThread(ThreadId.make("thread:duplicate"), null, true),
+        );
+        assert.isTrue(Exit.isFailure(duplicate));
+        const parentRun = yield* startNextTurn(parentThreadId, "first", "Find a venue");
+        assert.include(recorder.inputs[0]!.message.text, "Publish the guide");
+        const running = yield* nextEvent(turnRunning);
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("delegate:project-chat"),
+          parentThreadId,
+          parentRunId: parentRun.id,
+          parentNodeId: parentRun.rootNodeId!,
+          task: "Check venues",
+          title: "Venue shortlist",
+          completionWake: "always",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+        assert.include(recorder.inputs[1]!.message.text, "Check venues");
+        assert.notInclude(recorder.inputs[1]!.message.text, "Publish the guide");
+        const child = yield* orchestrator.getThreadProjection(recorder.inputs[1]!.threadId);
+        assert.isUndefined(child.thread.projectChat);
+        const childRun = child.runs[0]!;
+        const progress = "Two venues have availability";
+        const reported = yield* nextEvent(
+          (event) => event.type === "subagent.updated" && event.payload.progress === progress,
+        );
+        const now = yield* DateTime.now;
+        const sink = yield* EventSink.EventSinkV2;
+        const reply = (phase: "commentary" | "final_answer", text: string, ordinal: number) =>
+          sink.write({
+            events: [
+              {
+                id: EventId.make(`event:project-chat-${phase}`),
+                type: "turn-item.updated",
+                threadId: child.thread.id,
+                occurredAt: now,
+                payload: {
+                  type: "assistant_message",
+                  phase,
+                  streaming: false,
+                  text,
+                  messageId: MessageId.make(`message:${phase}`),
+                  id: TurnItemId.make(`item:${phase}`),
+                  threadId: child.thread.id,
+                  runId: childRun.id,
+                  nodeId: childRun.rootNodeId,
+                  providerThreadId: childRun.providerThreadId,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal,
+                  status: "completed",
+                  title: null,
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+        yield* reply("commentary", progress, 2);
+        yield* Fiber.join(reported);
+        yield* reply(
+          "final_answer",
+          "Room B on Saturday. " + "Long report. ".repeat(800) + "End of report.",
+          3,
+        );
+        const reference = ThreadId.make("thread:project-reference");
+        yield* createThread(reference);
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("event:project-reference"),
+              type: "message.updated",
+              threadId: reference,
+              occurredAt: now,
+              payload: {
+                id: MessageId.make("message:project-reference"),
+                threadId: reference,
+                runId: null,
+                nodeId: null,
+                createdBy: "agent",
+                creationSource: "mcp",
+                role: "assistant",
+                text: "Bring the projector.",
+                attachments: [],
+                streaming: false,
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          threadId: parentThreadId,
+          commandId: CommandId.make("pin:project-reference"),
+          projectChat: { focus: "Publish the guide", pinnedThreadIds: [reference] },
+        });
+        assert.lengthOf(recorder.inputs, 2);
+        yield* finishTurn(recorder, 0, parentRun.id);
+        yield* finishTurn(recorder, 1, child.runs[0]!.id);
+        yield* orchestrator.recoverDelegatedTasks;
+        yield* orchestrator.resumeQueuedRuns;
+        yield* worker.drain();
+        const idle = yield* orchestrator.getThreadProjection(parentThreadId);
+        assert.equal(idle.subagents[0]?.status, "completed");
+        assert.lengthOf(idle.runs, 1);
+        assert.lengthOf(recorder.inputs, 2);
+        yield* TestClock.adjust("61 minutes");
+        const next = yield* startNextTurn(parentThreadId, "return", "What did we find?");
+        assert.equal(next.projectChatHandoff, "idle");
+        assert.isTrue(next.freshContext);
+        const input = recorder.inputs[2]!.message.text;
+        assert.include(input, "Find a venue");
+        assert.include(input, "Venue shortlist");
+        assert.include(input, "Room B on Saturday");
+        assert.notInclude(input, "End of report.");
+        assert.include(input, "Bring the projector.");
+        assert.include(input, '"old":true');
+        assert.isAtMost(Buffer.byteLength(input), 8300);
+        const resumed = yield* orchestrator.getThreadProjection(parentThreadId);
+        assert.equal(resumed.messages.at(-1)?.text, "What did we find?");
+        assert.isAtMost(resumed.attempts.at(-1)!.preparedInputBytes!.projectChat!, 8192);
+        yield* finishTurn(recorder, 2, next.id);
+        const warm = yield* startNextTurn(parentThreadId, "warm", "Can you confirm the time?");
+        assert.isUndefined(warm.projectChatHandoff);
+        assert.notInclude(recorder.inputs[3]!.message.text, "Room B on Saturday");
+        yield* finishTurn(recorder, 3, warm.id);
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          threadId: parentThreadId,
+          commandId: CommandId.make("archive:project-chat"),
+        });
+        yield* createThread(ThreadId.make("thread:replacement"), null, true);
+        assert.isNull((yield* orchestrator.getThreadProjection(parentThreadId)).thread.projectChat);
+      }).pipe(Effect.provide(recordingLayer("project-chat", cwd, recorder)));
+    }),
+);
 
 /** A thread whose first turn asked `requestIds` and ended; each question is then dismissed. */
 const idleThreadWithNotices = (

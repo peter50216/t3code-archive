@@ -2960,6 +2960,102 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  it.effect("a project chat uses its review settings and never sends to an expired worker", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const reviewModel = {
+        instanceId: codexInstanceId,
+        model: "gpt-5.4",
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      };
+      let completed: OrchestrationV2ThreadProjection | undefined;
+      const layerTest = layerIsolatedMcpEnvironment({
+        name: "mcp-project-chat",
+        adapters: [makeStubAdapter(codexInstanceId, driver)],
+        settings: { providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } } },
+        providers: [providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" })],
+        wrapThreads: (real) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...real,
+            getThreadRecords: (id, fields, filter) =>
+              completed?.thread.id === id && filter?.includeLatestExecutedRun
+                ? Effect.succeed(completed)
+                : real.getThreadRecords(id, fields, filter),
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("parent:create"),
+          threadId: parentThreadId,
+          projectId,
+          title: "Project chat",
+          projectChat: { reviewModel },
+          modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("parent:start"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("parent:message"),
+          text: "Delegate a review.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const request = { task: "Review the guide.", role: "review", mode: "async" } as const;
+        const rejected = yield* service
+          .delegateTask(scope, {
+            ...request,
+            target: { model: "another-model" },
+          })
+          .pipe(Effect.flip);
+        assert.equal(rejected.code, "invalid_request");
+        const delegated = yield* service.delegateTask(scope, request);
+        assert.isUndefined(delegated.next);
+        const childId = delegated.childThreadId!;
+        const child = yield* orchestrator.getThreadProjection(childId);
+        assert.deepEqual(child.thread.modelSelection, reviewModel);
+        const now = yield* DateTime.now;
+        completed = {
+          ...child,
+          runs: child.runs.map((run) => ({
+            ...run,
+            status: "completed",
+            startedAt: now,
+            completedAt: now,
+          })),
+        };
+        yield* TestClock.adjust("1 hour");
+        const blocked = yield* service
+          .sendToThread(scope, {
+            threadId: childId,
+            message: "Look at the appendix too.",
+          })
+          .pipe(Effect.flip);
+        assert.equal(blocked.code, "thread_not_sendable");
+        assert.include(blocked.message, "fresh session");
+        assert.lengthOf((yield* orchestrator.getThreadProjection(childId)).runs, 1);
+        completed = undefined;
+        const accepted = yield* service.sendToThread(scope, {
+          threadId: childId,
+          message: "Include the examples.",
+          mode: "queue",
+        });
+        assert.equal(accepted.delivery, "queued");
+      }).pipe(Effect.provide(layerTest));
+    }),
+  );
+
   it.effect("driver-only delegation skips an instance the project turned off", () =>
     Effect.gen(function* () {
       const altInstanceId = ProviderInstanceId.make("codex-alt");

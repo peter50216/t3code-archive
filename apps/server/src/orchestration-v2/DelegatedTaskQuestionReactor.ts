@@ -107,6 +107,7 @@ const make = Effect.gen(function* () {
         for (const task of parent.subagents) {
           if (
             task.origin !== "app_owned" ||
+            task.projectWork === true ||
             task.completionWake !== "settled_only" ||
             task.completionDelivery?.state === "disposed" ||
             task.childThreadId === null
@@ -204,6 +205,7 @@ const make = Effect.gen(function* () {
       );
       if (
         task === undefined ||
+        task.projectWork === true ||
         parent.thread.archivedAt !== null ||
         parent.thread.deletedAt !== null
       ) {

@@ -34,7 +34,8 @@ WITH recent AS MATERIALIZED (
 )
 SELECT v.project_id AS projectId, v.thread_id AS threadId, v.parent AS parentThreadId,
   v.delegated_from AS delegatedFrom, v.relation AS relationship, v.workflow AS workflow,
-  (SELECT CASE substr(json_extract(child.payload_json,'$.prompt'),1,
+  CASE WHEN json_extract(a.payload_json,'$.preparedInputBytes.projectChat') IS NOT NULL THEN 'coordinator'
+  ELSE (SELECT CASE substr(json_extract(child.payload_json,'$.prompt'),1,
            instr(json_extract(child.payload_json,'$.prompt'),char(10))-1)
      WHEN 'Act as the implementation sub-agent for this task.' THEN 'implementation'
      WHEN 'Act as the review sub-agent for this task.' THEN 'review'
@@ -42,7 +43,8 @@ SELECT v.project_id AS projectId, v.thread_id AS threadId, v.parent AS parentThr
      WHEN 'Act as the research sub-agent for this task.' THEN 'research'
      WHEN 'Act as the design sub-agent for this task.' THEN 'design'
    END FROM orchestration_v2_projection_subagents child
-   WHERE child.child_thread_id = v.thread_id AND child.thread_id = v.parent LIMIT 1) AS roleHint,
+   WHERE child.child_thread_id = v.thread_id AND child.thread_id = v.parent
+   ORDER BY child.started_at ASC, child.rowid ASC LIMIT 1) END AS roleHint,
   (SELECT prev.completed_at FROM orchestration_v2_projection_provider_turns prev
     WHERE prev.provider_thread_id = v.provider_thread_id AND prev.ordinal < v.ordinal
     ORDER BY prev.ordinal DESC LIMIT 1) AS previousTurnCompletedAt,
@@ -50,6 +52,8 @@ SELECT v.project_id AS projectId, v.thread_id AS threadId, v.parent AS parentThr
   json_extract(a.payload_json,'$.reason') AS attemptReason,
   json_extract(a.payload_json,'$.preparedInputBytes.prompt') AS attemptPromptBytes,
   json_extract(a.payload_json,'$.preparedInputBytes.turnNotes') AS attemptTurnNotesBytes,
+  json_extract(a.payload_json,'$.preparedInputBytes.projectChat') AS projectChatBytes,
+  json_extract(r.payload_json,'$.projectChatHandoff') AS projectChatHandoff,
   json_extract(a.payload_json,'$.preparedInputBytes.outputInstructions') AS attemptOutputInstructionsBytes,
   v.provider_turn_id AS turnId, v.provider_thread_id AS sessionId, v.status,
   v.started_at AS startedAt, v.completed_at AS completedAt,

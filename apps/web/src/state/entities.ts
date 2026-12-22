@@ -186,7 +186,7 @@ export function useVisibleThreadShells(enabled = true): ReadonlyArray<Environmen
   );
 }
 
-// Only the scheduled task destination picker reads this, so it reseeds from live rows on each open.
+// Pickers and project chats share a list that skips streaming ticks and recorded opens.
 const destinationThreadShellsAtom = quietThreadShellList(
   environmentThreadShells.visibleThreadShellsAtom,
 );

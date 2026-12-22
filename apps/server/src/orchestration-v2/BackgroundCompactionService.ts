@@ -39,6 +39,7 @@ type Owner = Pick<
 type Skipped = { readonly attempt: RunAttemptId } & (
   | { readonly reason: "failed" }
   | { readonly reason: "pinned-head" }
+  | { readonly reason: "project-chat" }
   | { readonly reason: "no-cut"; readonly inputTokens: number }
 );
 type Copy = PreparedBackgroundCompaction & { readonly owner: Owner };
@@ -240,11 +241,18 @@ export const make = Effect.gen(function* () {
         run.providerThreadId !== input.providerThreadId
       )
         return;
-      const { providerThreads } = yield* projections.getThreadRecords(
+      const { thread, providerThreads } = yield* projections.getThreadRecords(
         input.threadId,
         ["providerThreads"],
         { providerThreadIds: [input.providerThreadId] },
       );
+      if (thread.projectChat) {
+        input.skipped.set(input.providerThreadId, {
+          attempt: input.runAttemptId,
+          reason: "project-chat",
+        });
+        return;
+      }
       const providerThread = providerThreads.find(
         (candidate) => candidate.id === input.providerThreadId,
       );
@@ -489,9 +497,7 @@ export const make = Effect.gen(function* () {
       const last = skipped.get(event.payload.providerThreadId);
       if (
         last?.attempt === event.payload.runAttemptId &&
-        (last.reason === "failed" ||
-          last.reason === "pinned-head" ||
-          last.inputTokens === inputTokens)
+        (last.reason !== "no-cut" || last.inputTokens === inputTokens)
       )
         return;
       if (

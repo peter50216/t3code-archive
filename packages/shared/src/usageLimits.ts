@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   type ModelSelection,
+  type ProjectChatSettings,
   type ServerSettings,
   type ProjectId,
   resolveProjectProviderInstanceEnabled,
@@ -147,6 +148,53 @@ export function exhaustedUsageWindow(
     default:
       return exhausted[0];
   }
+}
+
+/** The composer can add default options. Only the selected provider and model identify a quota pool. */
+export function resolveProjectChatModelSelection(input: {
+  readonly chat: ProjectChatSettings;
+  readonly current: ModelSelection;
+  readonly selected: ModelSelection;
+  readonly providers: readonly ServerProvider[];
+  readonly settings: ServerSettings;
+  readonly projectId: ProjectId;
+  readonly now: number;
+}): ModelSelection {
+  const { selected, chat, providers } = input;
+  const primary = chat.primaryModel;
+  const fallback = chat.fallbackModel;
+  const matches = (model: ModelSelection) =>
+    model.instanceId === selected.instanceId && model.model === selected.model;
+  if (
+    !primary ||
+    !fallback ||
+    !matches(input.current) ||
+    (!matches(primary) && !matches(fallback))
+  ) {
+    return selected;
+  }
+  const eligible = (model: ModelSelection) =>
+    providers.some(
+      (p) =>
+        p.instanceId === model.instanceId &&
+        p.enabled &&
+        p.installed &&
+        isProviderAvailable(p) &&
+        p.auth.status !== "unauthenticated" &&
+        p.models.some((option) => option.slug === model.model) &&
+        resolveProjectProviderInstanceEnabled(input.settings, input.projectId, p.instanceId),
+    );
+  if (!eligible(primary)) return selected;
+  const resolution = resolveNewThreadModelSelection({
+    defaultSelection: primary,
+    fallbackSelection: eligible(fallback) ? fallback : null,
+    settings: input.settings,
+    projectId: input.projectId,
+    providers,
+    now: input.now,
+  });
+  const choice = resolution.selection;
+  return choice && !matches(choice) ? choice : selected;
 }
 
 export function resolveNewThreadModelSelection(input: {

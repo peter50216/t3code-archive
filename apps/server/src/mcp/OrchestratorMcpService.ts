@@ -1,3 +1,5 @@
+import { projectChatHandoff } from "../orchestration-v2/projectChat.ts";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
@@ -2371,7 +2373,9 @@ const make = Effect.gen(function* () {
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
     const response: OrchestratorMcpDelegateTaskResult =
-      endsTaskWait(result) || task.completionDelivery?.state === "disposed"
+      endsTaskWait(result) ||
+      task.projectWork === true ||
+      task.completionDelivery?.state === "disposed"
         ? result
         : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
     if (
@@ -3326,6 +3330,13 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        const { thread } = yield* loadCallerRecords(scope.thread.threadId, []);
+        if (thread.projectChat) {
+          return yield* failure(
+            "invalid_request",
+            "Project chat workers use the configured models on this server. Omit target.",
+          );
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3367,9 +3378,39 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const chat = parent.thread.projectChat;
+      const roleModel =
+        (input.role === "review" ? chat?.reviewModel : undefined) ?? chat?.workerModel;
+      const selection = roleModel ?? parent.thread.modelSelection;
+      if (
+        chat &&
+        !isRetryOfAcceptedDelegation &&
+        ((input.target?.providerInstanceId !== undefined &&
+          input.target.providerInstanceId !== selection.instanceId) ||
+          (input.target?.model !== undefined && input.target.model !== selection.model) ||
+          (input.target?.driverKind !== undefined &&
+            !providers.some(
+              (provider) =>
+                provider.instanceId === selection.instanceId &&
+                provider.driver === input.target?.driverKind,
+            )))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "This project chat uses the model set for this role. Omit target to use it.",
+        );
+      }
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: !chat
+          ? input.target
+          : roleModel === undefined
+            ? undefined
+            : {
+                providerInstanceId: roleModel.instanceId,
+                model: roleModel.model,
+                options: roleModel.options ?? [],
+              },
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -4258,14 +4299,59 @@ const make = Effect.gen(function* () {
         requestKey: key,
         operation: "thread-send",
       });
+      const commandId = stableCommandId({ scope, requestKey: key, operation: "thread-send" });
+      if (
+        (parent?.thread.projectChat || target.thread.projectChat) &&
+        !(yield* threadManagement.hasReceipt(commandId))
+      ) {
+        if (target.thread.projectChat) {
+          return yield* failure(
+            "thread_not_sendable",
+            "A project chat reads results on the next user turn. Finish the work in your own thread.",
+          );
+        }
+        if (
+          target.thread.lineage.relationshipToParent !== "subagent" ||
+          target.thread.lineage.parentThreadId !== parent?.thread.id ||
+          target.thread.settledAt != null
+        ) {
+          return yield* failure(
+            "thread_not_sendable",
+            "This project chat can only follow up with its own open workers. Start a new delegate_task with a short brief.",
+          );
+        }
+        const { runs } = yield* loadThreadRecords(input.threadId, ["runs"], {
+          runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
+          includeLatestExecutedRun: true,
+        });
+        const latest = latestExecutedRun(runs);
+        if (latest?.completedAt) {
+          const usage = yield* loadThreadRecords(
+            input.threadId,
+            ["providerTurns", "providerThreads"],
+            {
+              providerTurnAttemptIds: latest.activeAttemptId ? [latest.activeAttemptId] : [],
+              providerThreadIds: latest.providerThreadId ? [latest.providerThreadId] : [],
+            },
+          );
+          if (
+            projectChatHandoff(
+              { ...usage, runs },
+              target.thread.modelSelection,
+              yield* DateTime.now,
+            )
+          ) {
+            return yield* failure(
+              "thread_not_sendable",
+              "Nothing was sent. This worker needs a fresh session. Start a new delegate_task with a short brief.",
+            );
+          }
+        }
+      }
       const result = yield* threadManagement
         .sendToThread({
           projectId: target.thread.projectId,
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: "thread-send",
-          }),
+          commandId,
           threadId: input.threadId,
           ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
           // A linked environment's agent has no thread here; the link names it.
@@ -4356,6 +4442,7 @@ const make = Effect.gen(function* () {
             task.origin === "app_owned" &&
             task.threadId === parent.thread.id &&
             task.childThreadId === input.threadId &&
+            task.projectWork !== true &&
             task.completionDelivery?.state !== "disposed" &&
             (result.run?.delegatedTaskId !== undefined || task.result === null),
         );

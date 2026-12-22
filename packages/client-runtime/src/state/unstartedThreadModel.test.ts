@@ -25,6 +25,13 @@ describe("resolveUnstartedThreadModelSelection", () => {
     );
   });
 
+  it("keeps the project chat selection when the configured agent is disabled", () => {
+    const chat = { ...unstarted, projectChat: { primaryModel: codex } };
+    expect(
+      resolveUnstartedThreadModelSelection(chat, [codexProvider({ enabled: false })], () => claude),
+    ).toBe(codex);
+  });
+
   it("replaces an unstarted thread's seed whose agent is disabled", () => {
     const disabled = [codexProvider({ enabled: false, status: "disabled" })];
     expect(resolveUnstartedThreadModelSelection(unstarted, disabled, () => claude)).toBe(claude);

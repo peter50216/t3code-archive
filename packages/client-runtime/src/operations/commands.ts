@@ -99,6 +99,7 @@ export interface DeleteProjectInput extends CommandMetadata {
 }
 
 export interface CreateThreadInput extends CommandMetadata {
+  readonly projectChat?: import("@t3tools/contracts").ProjectChatSettings;
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -164,6 +165,7 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly worktreePath?: string | null;
   readonly regenerateTitle?: boolean;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
+  readonly projectChat?: import("@t3tools/contracts").ProjectChatSettings | null;
   readonly vcsScope?: import("@t3tools/contracts").ThreadVcsScope | null;
   readonly expectedEmpty?: boolean;
 }
@@ -621,6 +623,9 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     threadId: input.threadId,
     projectId: input.projectId,
     title: input.title,
+    ...(input.projectChat === undefined
+      ? {}
+      : { projectChat: input.projectChat, titleRenamed: true }),
     modelSelection: input.modelSelection,
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
@@ -836,6 +841,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
+      input.projectChat !== undefined ||
       input.vcsScope !== undefined ||
       input.limitRecovery !== undefined
     ) {
@@ -852,6 +858,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
+        ...(input.projectChat === undefined ? {} : { projectChat: input.projectChat }),
         ...(input.vcsScope === undefined ? {} : { vcsScope: input.vcsScope }),
       });
     }

@@ -541,7 +541,7 @@ describe("BackgroundCompactionService", () => {
     }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
   );
 
-  it.effect("skips repeated checks while the head stays pinned and retries once it unpins", () =>
+  it.effect.each([false, true])("checks on unpin (project chat: %s)", (projectChat) =>
     Effect.gen(function* () {
       const compactions = yield* BackgroundCompactionService.BackgroundCompactions;
       const attempt = RunAttemptId.make("attempt-2");
@@ -563,7 +563,12 @@ describe("BackgroundCompactionService", () => {
               ),
             ),
           getThreadRecords: () =>
-            Effect.sync(() => (counts.threadReads++, { providerThreads: [current()] })),
+            Effect.sync(
+              () => (
+                counts.threadReads++,
+                { thread: { projectChat: projectChat ? {} : null }, providerThreads: [current()] }
+              ),
+            ),
         } as never),
         Effect.provideService(ProviderSessionManagerV2, {
           get: () =>
@@ -611,7 +616,11 @@ describe("BackgroundCompactionService", () => {
             runAttemptId: attempt,
             status: "running",
             // The default window leaves the threshold to the session.
-            tokenUsage: { ...usage(inputTokens, 1), autoCompactThreshold: undefined, inputTokens },
+            tokenUsage: {
+              ...usage(inputTokens, 1),
+              autoCompactThreshold: undefined,
+              inputTokens,
+            },
           }),
           runId: RunId.make("run-2"),
         } as OrchestrationV2DomainEvent);
@@ -621,10 +630,18 @@ describe("BackgroundCompactionService", () => {
       for (let k = 0; k < 5; k++) yield* sendUsage(70_000 + k);
       yield* setPinned(true);
       yield* sendUsage(70_010);
-      expect(counts).toEqual({ runReads: 1, threadReads: 2, sessionGets: 2, prepares: 0 });
+      const skipped = {
+        runReads: 1,
+        threadReads: 2,
+        sessionGets: projectChat ? 1 : 2,
+        prepares: 0,
+      };
+      expect(counts).toEqual(skipped);
       yield* setPinned(false);
       yield* sendUsage(70_020);
-      expect(counts).toEqual({ runReads: 2, threadReads: 4, sessionGets: 4, prepares: 1 });
+      expect(counts).toEqual(
+        projectChat ? skipped : { runReads: 2, threadReads: 4, sessionGets: 4, prepares: 1 },
+      );
     }).pipe(Effect.provide(BackgroundCompactionService.layer), Effect.scoped),
   );
 });

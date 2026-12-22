@@ -13,6 +13,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
+import type { ProjectChatRecords } from "./projectChat.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -982,6 +983,14 @@ export interface ProjectionStoreV2Shape {
   >;
   /** Threads that are not deleted, archived ones included. */
   readonly countThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
+  readonly projectChatRecords: (
+    thread: OrchestrationV2AppThread,
+    run: OrchestrationV2Run,
+    since: string | null,
+  ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
+  readonly findProjectChat: (
+    projectId: ProjectId,
+  ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
   readonly findWelcomeThreadId: (
     projectId: ProjectId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
@@ -2691,6 +2700,9 @@ export function threadShellFromProjection(
     ...(projection.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
+    ...(projection.thread.projectChat == null
+      ? {}
+      : { projectChat: projection.thread.projectChat }),
     ...(projection.thread.vcsScope == null ? {} : { vcsScope: projection.thread.vcsScope }),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
@@ -2979,6 +2991,9 @@ function shellFromState(input: {
     ...(input.state.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
+    ...(input.state.thread.projectChat == null
+      ? {}
+      : { projectChat: input.state.thread.projectChat }),
     ...(input.state.thread.vcsScope == null ? {} : { vcsScope: input.state.thread.vcsScope }),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
@@ -14101,6 +14116,90 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows[0]?.count ?? 0;
     }, Effect.mapError(shellSnapshotReadError));
 
+    const projectChatRecords: ProjectionStoreV2Shape["projectChatRecords"] = Effect.fn(
+      "ProjectionStore.projectChatRecords",
+    )(
+      function* (thread, run, since) {
+        const pins = thread.projectChat?.pinnedThreadIds ?? [];
+        const pinList = encodeIdList(pins);
+        const exchanges =
+          run.projectChatHandoff === undefined
+            ? []
+            : yield* sql<ProjectChatRecords["exchanges"][number]>`
+        SELECT substr(json_extract(m.payload_json, '$.text'), 1, 400) AS request,
+          (SELECT substr(json_extract(a.payload_json, '$.text'), 1, 440)
+           FROM orchestration_v2_projection_turn_items a
+           WHERE a.thread_id = r.thread_id AND a.run_id = r.run_id AND a.type = 'assistant_message'
+             AND a.status = 'completed' AND coalesce(json_extract(a.payload_json, '$.phase'), '') NOT IN ('commentary', 'partial_answer')
+           ORDER BY a.ordinal DESC LIMIT 1) AS answer
+        FROM orchestration_v2_projection_runs r
+        JOIN orchestration_v2_projection_messages m ON m.message_id = json_extract(r.payload_json, '$.userMessageId')
+          AND m.thread_id = r.thread_id
+        WHERE r.thread_id = ${thread.id} AND r.ordinal < ${run.ordinal}
+          AND r.status IN ('completed', 'failed', 'interrupted')
+          AND json_extract(m.payload_json, '$.createdBy') = 'user'
+          AND json_extract(m.payload_json, '$.scheduledTaskId') IS NULL
+        ORDER BY r.ordinal DESC LIMIT 3
+      `;
+        const tasks = yield* sql<ProjectChatRecords["tasks"][number]>`
+        WITH recent AS (
+          SELECT subagent_id, child_thread_id, status, completed_at, updated_at,
+            row_number() OVER (PARTITION BY coalesce(child_thread_id, subagent_id)
+              ORDER BY started_at DESC, rowid DESC) AS position
+          FROM orchestration_v2_projection_subagents AS task
+          WHERE thread_id = ${thread.id} AND origin = 'app_owned'
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs r
+              WHERE r.thread_id = task.thread_id AND r.run_id = task.run_id AND r.status = 'rolled_back'
+            )
+        )
+        SELECT recent.child_thread_id AS child, recent.status, recent.completed_at AS "completedAt",
+          json_extract(t.payload_json, '$.settledAt') IS NOT NULL AS settled,
+          substr(coalesce(json_extract(s.payload_json, '$.title'), t.title, json_extract(s.payload_json, '$.prompt')), 1, 96) AS title,
+          CASE WHEN ${since} IS NULL OR recent.updated_at >= ${since}
+            THEN substr(coalesce(json_extract(s.payload_json, '$.result'), json_extract(s.payload_json, '$.progress')), 1, 320) END AS result
+        FROM recent JOIN orchestration_v2_projection_subagents s USING (subagent_id)
+        LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = recent.child_thread_id
+        WHERE position = 1 AND (recent.child_thread_id IS NULL OR
+          (t.project_id = ${thread.projectId} AND t.deleted_at IS NULL AND t.archived_at IS NULL))
+        ORDER BY recent.child_thread_id IN (SELECT value FROM json_each(${pinList})) DESC,
+          recent.updated_at DESC LIMIT 8
+      `;
+        const references =
+          pins.length === 0
+            ? []
+            : yield* sql<ProjectChatRecords["references"][number]>`
+        SELECT t.thread_id AS thread, substr(t.title, 1, 96) AS title,
+          (SELECT substr(json_extract(m.payload_json, '$.text'), 1, 480)
+           FROM orchestration_v2_projection_messages m
+           WHERE m.thread_id = t.thread_id AND m.role = 'assistant' AND m.streaming = 0
+           ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1) AS answer
+        FROM orchestration_v2_projection_threads t
+        WHERE t.thread_id IN (SELECT value FROM json_each(${pinList})) AND t.project_id = ${thread.projectId}
+          AND t.thread_id != ${thread.id} AND ${activeListedShellSql}
+        LIMIT 4
+      `;
+        return { exchanges, tasks, references };
+      },
+      (effect, thread) =>
+        effect.pipe(
+          Effect.mapError((cause) => new ProjectionStoreReadError({ threadId: thread.id, cause })),
+        ),
+    );
+
+    const findProjectChat = Effect.fn("ProjectionStore.findProjectChat")(function* (
+      projectId: ProjectId,
+    ) {
+      const rows = yield* sql<{ readonly thread_id: string }>`
+        SELECT t.thread_id
+        FROM orchestration_v2_projection_threads t
+        WHERE t.project_id = ${projectId} AND ${activeListedShellSql}
+          AND json_type(t.payload_json, '$.projectChat') = 'object'
+        LIMIT 1
+      `;
+      return rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id);
+    }, Effect.mapError(shellSnapshotReadError));
+
     const findWelcomeThreadId = Effect.fn("ProjectionStore.findWelcomeThreadId")(function* (
       projectId: ProjectId,
     ) {
@@ -14466,6 +14565,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPendingHandoffSnapshot: readOnReader(getPendingHandoffSnapshot),
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       countThreads: readOnReader(countThreads),
+      projectChatRecords: readOnReader(projectChatRecords),
+      findProjectChat: readOnReader(findProjectChat),
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),

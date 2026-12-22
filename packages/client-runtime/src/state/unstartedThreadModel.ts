@@ -8,12 +8,16 @@ import type { EnvironmentThreadShell } from "./models.ts";
  * installed (not one still being checked) gives way to the client's default for a new thread.
  */
 export function resolveUnstartedThreadModelSelection(
-  thread: Pick<EnvironmentThreadShell, "modelSelection" | "latestRun" | "itemCount" | "runtime">,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "modelSelection" | "latestRun" | "itemCount" | "runtime" | "projectChat"
+  >,
   providers: ReadonlyArray<ServerProvider>,
   resolveDefault: () => ModelSelection | null,
 ): ModelSelection {
   const selection = thread.modelSelection;
-  if (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime) return selection;
+  if (thread.projectChat || thread.latestRun !== null || thread.itemCount > 0 || thread.runtime)
+    return selection;
   const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
   const unusable =
     provider === undefined

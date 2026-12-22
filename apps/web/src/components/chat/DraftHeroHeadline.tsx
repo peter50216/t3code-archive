@@ -59,6 +59,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { InlineButton } from "../ui/button";
+import { ProjectChatEntry } from "./ProjectChatEntry";
 import { ProjectRecentThreads } from "./ProjectRecentThreads";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
@@ -276,11 +277,13 @@ export function DraftHeroHeadline({
         </p>
       )}
       {draftId && activeProjectRef && activeProject && !isScratchDraft ? (
-        <ProjectRecentThreads
+        <div
           key={scopedProjectKey(activeProjectRef)}
-          draftId={draftId}
-          project={activeProjectRef}
-        />
+          className="pointer-events-auto mt-1.5 flex flex-wrap items-center justify-center gap-1.5"
+        >
+          <ProjectChatEntry draftId={draftId} project={activeProjectRef} />
+          <ProjectRecentThreads draftId={draftId} project={activeProjectRef} />
+        </div>
       ) : null}
       {groupName === null || !sendsToGroup ? null : (
         <p className="mt-2 flex max-w-full items-center justify-center gap-1.5 text-muted-foreground text-sm">

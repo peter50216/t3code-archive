@@ -205,6 +205,7 @@ export interface EnvironmentThreadShell {
   readonly interactionMode: OrchestrationV2ThreadShell["interactionMode"];
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  readonly projectChat?: import("@t3tools/contracts").ProjectChatSettings | null;
   /** The revisions the thread's work lives in, for its Changes view. */
   readonly vcsScope?: import("@t3tools/contracts").ThreadVcsScope | null;
   readonly lineage: OrchestrationV2ThreadShell["lineage"];
@@ -388,6 +389,7 @@ export function presentThreadShell(
     branch: thread.branch,
     worktreePath: thread.worktreePath,
     pullRequests,
+    projectChat: thread.projectChat ?? null,
     vcsScope: thread.vcsScope ?? null,
     linkedPullRequest: thread.linkedPullRequest ?? null,
     branchPullRequest:

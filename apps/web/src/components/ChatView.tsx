@@ -393,6 +393,7 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
+import { ProjectChatLayout } from "./chat/ProjectChatLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -2564,7 +2565,11 @@ export default function ChatView(props: ChatViewProps) {
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
-    enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
+    enabled:
+      settings.proactivePanelsEnabled &&
+      !activeThreadShell?.projectChat &&
+      !shouldUsePlanSidebarSheet &&
+      !embedded,
     poppedOut,
     settingsHydrated: clientSettingsHydrated,
     threadDetailLoading,
@@ -4271,7 +4276,13 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <ProjectChatLayout
+          thread={embedded ? null : activeThreadShell}
+          projection={serverProjection}
+          tasks={projectedSubagents}
+          sheet={shouldUsePlanSidebarSheet || rightPanelOpen}
+          canOperate={canOperateThread}
+        >
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -4908,7 +4919,7 @@ export default function ChatView(props: ChatViewProps) {
               </>
             )}
           </ThreadFindCanvas>
-        </div>
+        </ProjectChatLayout>
 
         {embedded ? null : (
           <ChatTerminalDrawers

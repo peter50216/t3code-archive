@@ -1,4 +1,5 @@
-import { graphemeSegmenter } from "@t3tools/shared/graphemes";
+import { projectChatHandoff } from "./projectChat.ts";
+import { graphemePrefix, graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -2020,6 +2021,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     NonNullable<OrchestrationV2ProviderTurn["runAttemptId"]>
   >();
   const messageIntake = yield* KeyedLock.make<ThreadId>();
+  const projectChatLocks = yield* KeyedLock.make<ProjectId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
@@ -4987,6 +4989,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
+    if (command.projectChat !== undefined) {
+      if (
+        command.createdBy !== "user" ||
+        command.linkOrigin !== undefined ||
+        command.workflowRun !== undefined ||
+        command.importedNativeThread !== undefined ||
+        command.worktreePath !== null ||
+        (yield* projectionStore
+          .findProjectChat(command.projectId)
+          .pipe(mapDispatchError(command))) !== null
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Only one project chat can be open at the project root.",
+        });
+      }
+    }
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
     const group =
       command.group !== undefined &&
@@ -5006,6 +5026,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       interactionMode: command.interactionMode,
       branch: command.branch,
       worktreePath: command.worktreePath,
+      ...(command.projectChat === undefined
+        ? {}
+        : { projectChat: command.projectChat, autoSettleDisabledAt: now }),
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
@@ -5434,6 +5457,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    if (
+      command.type === "thread.metadata.update" &&
+      command.projectChat != null &&
+      thread.projectChat == null
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Create a project chat before you change its settings.",
       });
     }
     if (
@@ -6142,6 +6176,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             archivedAt: now,
+            ...(thread.projectChat ? { projectChat: null, autoSettleDisabledAt: null } : {}),
             titleRegeneration: null,
             guestShare: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
@@ -6306,6 +6341,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             projectId: command.projectId,
+            ...(thread.projectChat &&
+            (thread.projectId !== command.projectId || command.worktreePath !== null)
+              ? { projectChat: null, autoSettleDisabledAt: null }
+              : {}),
             worktreePath: command.worktreePath,
             ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
           };
@@ -6348,6 +6387,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {}),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            ...(command.projectChat === undefined ? {} : { projectChat: command.projectChat }),
+            ...(thread.projectChat && command.projectChat === null
+              ? { autoSettleDisabledAt: null }
+              : {}),
             ...(command.vcsScope === undefined ? {} : { vcsScope: command.vcsScope }),
             ...(command.linkedPullRequest === undefined
               ? {}
@@ -9166,7 +9209,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    const freshContext = command.freshContext === true;
+    const projectHandoff =
+      projection.thread.projectChat &&
+      !command.freshContext &&
+      command.createdBy === "user" &&
+      command.scheduledTaskId === undefined &&
+      command.manualContinuationOfRunId === undefined &&
+      command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.notification === undefined &&
+      !command.text.trimStart().startsWith("/") &&
+      dispatchMode.type === "start_immediately" &&
+      !hasLiveRun(projection)
+        ? projectChatHandoff(projection, modelSelection, yield* DateTime.now)
+        : undefined;
+    const freshContext = command.freshContext === true || projectHandoff !== undefined;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
     // A run that continues one cut short still owes that run's result.
     const continuedRunId =
@@ -9841,6 +9898,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(projectHandoff === undefined ? {} : { projectChatHandoff: projectHandoff }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -10165,7 +10223,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     for (const detaching of releasableSessions) {
       if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
-        if (freshContext && command.scheduledTaskId !== undefined) continue;
+        if (freshContext && (command.scheduledTaskId !== undefined || projectHandoff !== undefined))
+          continue;
         // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
         if (!freshContext && providerSwitchPlan?.transition.type !== "restart_and_resume") {
           continue;
@@ -10309,6 +10368,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
+        ...(projectHandoff === undefined ? {} : { projectChatHandoff: projectHandoff }),
         ...output,
       };
       const attempt: OrchestrationV2RunAttempt = {
@@ -11814,6 +11874,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         title: command.title ?? null,
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
+        ...(parentProjection.thread.projectChat ? { projectWork: true as const } : {}),
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         status: "running",
         result: null,
@@ -12097,6 +12158,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection: run.modelSelection,
       prompt: command.text,
       title: child.title,
+      projectWorkUsage: undefined,
+      ...(parent.thread.projectChat ? { projectWork: true as const } : {}),
       completionWake: "always",
       completionDelivery: { state: "pending", observedByRunId: null },
       status: run.status === "queued" ? (run.queueHeld === true ? "idle" : "pending") : "running",
@@ -12495,6 +12558,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         title: command.title ?? null,
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
+        ...(parentProjection.thread.projectChat ? { projectWork: true as const } : {}),
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         status,
         result: null,
@@ -18077,6 +18141,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const cohort = input.parentRun?.delegatedCompletion;
     if (
+      input.task.projectWork === true ||
       input.parentRun === undefined ||
       input.parentProjection.thread.archivedAt !== null ||
       input.parentProjection.thread.deletedAt !== null ||
@@ -18558,8 +18623,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (candidate): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "subagent" }> =>
           candidate.type === "subagent" && candidate.subagentId === task.id,
       );
+      const resultTurn = task.projectWork
+        ? childProjection.providerTurns.findLast(
+            (turn) => turn.id === attemptTurnId || turn.runAttemptId === childRun.activeAttemptId,
+          )
+        : undefined;
       const updatedTask: OrchestrationV2Subagent = {
         ...task,
+        ...(resultTurn === undefined
+          ? {}
+          : {
+              projectWorkUsage: {
+                turnId: resultTurn.id,
+                usage: resultTurn.turnTokenUsage,
+                prepared: childResult.attempts[0]?.preparedInputBytes,
+              },
+            }),
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
         result: result.text,
@@ -20434,6 +20513,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    if (command.type === "thread.create" && command.projectChat !== undefined) {
+      return yield* projectChatLocks.withLock(command.projectId, dispatch);
+    }
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.
       return yield* nativeImportLocks.withLock(
@@ -20610,7 +20692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const senderThreadId = message.senderThreadId;
       if (senderThreadId === undefined || senderThreadId === threadId) continue;
       const sender = yield* projectionStore.getThreadShell(senderThreadId);
-      if (sender === null || sender.archivedAt !== null) continue;
+      if (sender === null || sender.archivedAt !== null || sender.projectChat) continue;
       const key = `${threadId}:${message.id}`;
       yield* dispatchWithReceipt({
         type: "message.dispatch",
@@ -20805,6 +20887,84 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // Projections already contain historical terminals; replaying them delays startup queue promotion with database size.
   const terminalEventsAfterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
+  // Copy only a finished progress message. The parent does not subscribe to a worker's token stream.
+  const recordProjectProgress = Effect.fn("Orchestrator.recordProjectProgress")(
+    function* (childId: ThreadId, runId: RunId, progress: string) {
+      const { thread, runs } = yield* projectionStore.getThreadRecords(childId, ["runs"], {
+        runIds: [runId],
+      });
+      const parentId = thread.lineage.parentThreadId;
+      const run = runs[0];
+      if (
+        !parentId ||
+        thread.lineage.relationshipToParent !== "subagent" ||
+        thread.forkedFrom?.type !== "node" ||
+        !run ||
+        run.status === "rolled_back"
+      )
+        return;
+      const taskId = run.delegatedTaskId ?? thread.forkedFrom.nodeId;
+      yield* threadDispatch.withLock(
+        parentId,
+        Effect.gen(function* () {
+          const parent = yield* projectionStore.getThreadRecords(parentId, ["subagents"], {
+            subagentIds: [taskId],
+          });
+          const task = parent.subagents[0];
+          if (
+            !parent.thread.projectChat ||
+            !task?.projectWork ||
+            task.childThreadId !== childId ||
+            task.completedAt !== null ||
+            task.result !== null ||
+            task.progress === progress
+          )
+            return;
+          const now = yield* DateTime.now;
+          yield* writeSystemEvents([
+            {
+              type: "subagent.updated",
+              threadId: parentId,
+              ...(task.runId ? { runId: task.runId } : {}),
+              nodeId: task.id,
+              occurredAt: now,
+              payload: { ...task, progress, updatedAt: now },
+            },
+          ]);
+        }),
+      );
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to record project chat progress", { cause }),
+    ),
+  );
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "turn-item.updated" })
+    .pipe(
+      Stream.runForEach(({ event }) => {
+        if (event.type !== "turn-item.updated") return Effect.void;
+        const item = event.payload;
+        if (
+          item.type !== "assistant_message" ||
+          item.streaming ||
+          item.status !== "completed" ||
+          !item.runId ||
+          (item.phase !== "commentary" &&
+            item.phase !== "partial_answer" &&
+            item.delivery !== "async")
+        )
+          return Effect.void;
+        const text = graphemePrefix(item.text.trim(), 400);
+        return text
+          ? parentUpdates.run(
+              event.threadId,
+              recordProjectProgress(event.threadId, item.runId, text),
+            )
+          : Effect.void;
+      }),
+      withoutParentSpan,
+      Effect.forkScoped,
+    );
   // Filter run updates before buffering so blocked queue promotion does not retain unrelated tool bodies.
   yield* eventSink
     .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" })

@@ -600,6 +600,16 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+export const ProjectChatSettings = Schema.Struct({
+  focus: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(800))),
+  pinnedThreadIds: Schema.optional(Schema.Array(ThreadId).check(Schema.isMaxLength(4))),
+  primaryModel: Schema.optional(ModelSelection),
+  fallbackModel: Schema.optional(ModelSelection),
+  workerModel: Schema.optional(ModelSelection),
+  reviewModel: Schema.optional(ModelSelection),
+});
+export type ProjectChatSettings = typeof ProjectChatSettings.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -661,6 +671,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  projectChat: Schema.optional(Schema.NullOr(ProjectChatSettings)),
   /** The revisions this thread's work lives in, for its Changes view. Absent or null: none chosen. */
   vcsScope: Schema.optional(Schema.NullOr(ThreadVcsScope)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
@@ -993,7 +1004,9 @@ export const OrchestrationV2Run = Schema.Struct({
   ),
   delegatedCompletion: Schema.optional(OrchestrationV2DelegatedCompletionCohort),
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
-  /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
+  /** The project chat starts a new session with a short record of recent work. */
+  projectChatHandoff: Schema.optional(Schema.Literals(["idle", "context", "model"])),
+  /** Start a new provider conversation without a full history transfer. */
   freshContext: Schema.optional(Schema.Boolean),
   /** The JSON Schema of the result this run was asked to return as data. */
   outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
@@ -1024,6 +1037,7 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
     Schema.Struct({
       prompt: NonNegativeInt,
       turnNotes: NonNegativeInt,
+      projectChat: Schema.optional(NonNegativeInt),
       outputInstructions: NonNegativeInt,
     }),
   ),
@@ -1204,6 +1218,15 @@ export const OrchestrationV2Subagent = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
+  /** The project chat reads this result on demand. It never needs a completion turn. */
+  projectWork: Schema.optional(Schema.Literal(true)),
+  projectWorkUsage: Schema.optional(
+    Schema.Struct({
+      turnId: ProviderTurnId,
+      usage: Schema.optional(TurnTokenUsage),
+      prepared: OrchestrationV2RunAttempt.fields.preparedInputBytes,
+    }),
+  ),
   completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
@@ -2864,6 +2887,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  projectChat: Schema.optional(Schema.NullOr(ProjectChatSettings)),
   /** The revisions this thread's work lives in, for its Changes view. Absent or null: none chosen. */
   vcsScope: Schema.optional(Schema.NullOr(ThreadVcsScope)),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2892,6 +2916,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   interactionMode: Schema.optionalKey(OrchestrationV2ThreadShell.fields.interactionMode),
   branch: Schema.optionalKey(OrchestrationV2ThreadShell.fields.branch),
   worktreePath: Schema.optionalKey(OrchestrationV2ThreadShell.fields.worktreePath),
+  projectChat: OrchestrationV2ThreadShell.fields.projectChat,
   vcsScope: OrchestrationV2ThreadShell.fields.vcsScope,
   linkedPullRequest: OrchestrationV2ThreadShell.fields.linkedPullRequest,
   pullRequests: OrchestrationV2ThreadShell.fields.pullRequests,
@@ -3630,6 +3655,7 @@ export const OrchestrationV2Command = Schema.Union([
     interactionMode: ProviderInteractionMode,
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+    projectChat: Schema.optional(ProjectChatSettings),
     toolOverrides: Schema.optional(ThreadToolOverrides),
     reviewPullRequest: Schema.optional(
       Schema.Struct({
@@ -3825,7 +3851,8 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
-    /** Choose (object) or clear (null) the thread's revisions; absent leaves them unchanged. */
+    projectChat: Schema.optional(Schema.NullOr(ProjectChatSettings)),
+    /** Choose (object) or clear (null) the thread's revisions. */
     vcsScope: Schema.optional(Schema.NullOr(ThreadVcsScope)),
   }),
   Schema.Struct({

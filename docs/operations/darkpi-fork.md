@@ -97,6 +97,20 @@ The command opens the database read-only. The JSON contains local identifiers an
 - Use `turnId` to deduplicate overlapping exports. Compare only rows with the same coverage. A missing counter is unknown.
 - Cache reads and writes are part of input. Reasoning is part of output. Keep provider ledger extras separate to avoid counting child work twice.
 - Use `previousTurnCompletedAt` to measure gaps within a provider thread. A long gap alone cannot prove a cache miss.
-- Compare requested effort with the reported model. An absent effort can mean a provider default. The role hint comes from the delegation prefix.
+- Compare requested effort with the reported model. An absent effort can mean a provider default. The role hint identifies the coordinator or the role in the original delegation prompt.
 - Count message bytes once per message ID and prepared bytes once per attempt ID. The prompt can include expanded references and steering.
+- `projectChatBytes` counts a subset of `attemptTurnNotesBytes`. Do not add them together. Use `projectChatHandoff` to group fresh sessions by reason.
 - The byte counters exclude provider instructions, native history, and later handoffs. They cannot establish the token cost of a user's own words.
+
+## 5. Try a project chat
+
+Open a new draft in a project and select **Start project chat**. Leave an existing draft in place if you need it later.
+Choose the main model, optional fallback, and models for work and review. The order applies only to this chat.
+The web client checks reported quota before a send. It does not retry a failed turn on another model.
+
+Use the sidebar shortcut to return. Pin a recent thread to share an excerpt from its latest reply.
+The chat reads pinned excerpts when you send a message. Check what you pin if you use different providers.
+Results and questions appear without another coordinator turn.
+
+Open project chat settings and select **Use as a regular thread** to remove the shortcut and settings.
+This keeps the messages and worker threads. Archiving the chat also releases its place in the project.

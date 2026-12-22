@@ -1,7 +1,15 @@
 import "~/index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { ProjectId, WS_METHODS } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import {
+  NodeId,
+  ProjectId,
+  ProviderDriverKind,
+  ThreadId,
+  WS_METHODS,
+  type OrchestrationV2Subagent,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -17,7 +25,9 @@ import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
+  CODEX_PROVIDER,
   answerRpc,
+  dispatchedCommands,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -135,4 +145,161 @@ it("attaches a recent project thread to an unsent draft without opening the old 
     expect(draft?.threadContexts.map((record) => record.threadId)).toEqual([source.id]);
     expect(router.state.location.pathname).toBe(`/draft/${draftId}`);
   });
+});
+
+it("opens the project chat without a turn and pins an existing conversation without sending", async () => {
+  const source = threadWithHistory("Research notes", 2);
+  const base = threadWithHistory("Project chat", 2);
+  const run = base.runs[1]!;
+  const progress: OrchestrationV2Subagent = {
+    id: NodeId.make("venue-work"),
+    threadId: base.id,
+    runId: run.id,
+    parentNodeId: NodeId.make("main"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: run.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make("venues"),
+    nativeTaskRef: null,
+    prompt: "Check venues",
+    title: "Venues",
+    model: run.modelSelection.model,
+    status: "running",
+    projectWork: true,
+    progress: "Room B is available",
+    result: null,
+    startedAt: run.requestedAt,
+    completedAt: null,
+    updatedAt: run.requestedAt,
+  };
+  const finished = DateTime.add(run.requestedAt, { minutes: 2 });
+  const chat = {
+    ...base,
+    projectChat: {
+      focus: "Choose a venue for the next session",
+      pinnedThreadIds: [progress.childThreadId!],
+    },
+    subagents: [
+      progress,
+      {
+        ...progress,
+        id: NodeId.make("date-work"),
+        childThreadId: ThreadId.make("dates"),
+        title: "Dates",
+        status: "completed" as const,
+        result: "Saturday is best",
+        completedAt: finished,
+        updatedAt: finished,
+      },
+    ],
+  };
+  const other = Array.from({ length: 9 }, (_, index) => threadWithHistory(`Unrelated ${index}`, 1));
+  using _environment = installFakeEnvironment([...other, source, chat], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-project-chat");
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  store.setPrompt(draftId, "A separate draft");
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _restore = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1400, 920);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await page.getByRole("link", { name: "Project chat", exact: true }).last().click();
+  await expect.element(page.getByText("Choose a venue for the next session")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: /Venues.*Room B is available/ }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search threads" }).fill("research");
+  await page.getByRole("button", { name: "Pin to project chat" }).last().click();
+  await vi.waitFor(() => {
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.metadata.update",
+        threadId: chat.id,
+        projectChat: { ...chat.projectChat, pinnedThreadIds: [progress.childThreadId, source.id] },
+      }),
+    );
+  });
+  await page.viewport(390, 844);
+  await page.getByRole("button", { name: /^Progress/ }).click();
+  await expect
+    .element(page.getByRole("dialog").getByText("Choose a venue for the next session"))
+    .toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Questions", exact: true }).click();
+  await expect.element(page.getByText("No open questions")).toBeVisible();
+  expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
+  expect(store.getComposerDraft(draftId)?.prompt).toBe("A separate draft");
+});
+
+it("configures a project chat without dispatching a message", async () => {
+  const primaryModel = {
+    instanceId: "antigravity",
+    model: "gemini-4-neon",
+    options: [{ id: "thought_level", value: "medium" }],
+  };
+  const fallbackModel = { instanceId: "codex", model: "gpt-6.3-astra" };
+  const entry = (slug: string) => ({ slug, name: slug, isCustom: false, capabilities: null });
+  using _environment = installFakeEnvironment([threadWithHistory("Original", 1)], {
+    acceptCommands: true,
+    providers: [
+      { ...CODEX_PROVIDER, models: [...CODEX_PROVIDER.models, entry(fallbackModel.model)] },
+      {
+        ...CODEX_PROVIDER,
+        instanceId: primaryModel.instanceId,
+        driver: "antigravity",
+        models: [entry(primaryModel.model)],
+      },
+    ],
+    settings: {
+      defaultModelSelection: fallbackModel,
+      fallbackModelSelection: primaryModel,
+      providerInstances: { antigravity: { driver: "antigravity", enabled: true, config: {} } },
+    },
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-project-new-chat");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await page.getByRole("button", { name: "Start project chat", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("Choose a venue");
+  const swap = dialog.getByRole("button", { name: "Swap models" });
+  await swap.click();
+  await expect
+    .element(dialog.getByLabelText("Project chat", { exact: true }))
+    .toHaveTextContent(fallbackModel.model);
+  await swap.click();
+  await dialog.getByRole("button", { name: "Start project chat", exact: true }).click();
+  await vi.waitFor(() => {
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.create",
+        projectId: PROJECT_ID,
+        modelSelection: primaryModel,
+        projectChat: expect.objectContaining({
+          focus: "Choose a venue",
+          primaryModel,
+          fallbackModel,
+        }),
+      }),
+    );
+  });
+  expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
 });
