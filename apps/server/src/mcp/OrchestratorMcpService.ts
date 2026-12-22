@@ -70,6 +70,7 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   ThreadId,
+  isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadMovedTo,
@@ -4318,41 +4319,45 @@ const make = Effect.gen(function* () {
         !target.thread.projectChat &&
         !(yield* threadManagement.hasReceipt(commandId))
       ) {
-        if (
-          target.thread.lineage.relationshipToParent !== "subagent" ||
-          target.thread.lineage.parentThreadId !== parent?.thread.id ||
-          target.thread.settledAt != null
-        ) {
-          return yield* failure(
-            "thread_not_sendable",
-            "This project chat can only follow up with its own open workers. Start a new delegate_task with a short brief.",
-          );
+        if (target.thread.settledAt != null) {
+          return yield* failure("thread_not_sendable", "Nothing was sent. This thread is settled.");
         }
-        const { runs } = yield* loadThreadRecords(input.threadId, ["runs"], {
-          runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
-          includeLatestExecutedRun: true,
-        });
-        const latest = latestExecutedRun(runs);
-        if (latest?.completedAt) {
-          const usage = yield* loadThreadRecords(
-            input.threadId,
-            ["providerTurns", "providerThreads"],
-            {
-              providerTurnAttemptIds: latest.activeAttemptId ? [latest.activeAttemptId] : [],
-              providerThreadIds: latest.providerThreadId ? [latest.providerThreadId] : [],
-            },
-          );
+        if (isDelegatedAppThread(target.thread)) {
           if (
-            projectChatHandoff(
-              { ...usage, runs },
-              target.thread.modelSelection,
-              yield* DateTime.now,
-            )
+            target.thread.delegatedFrom != null ||
+            target.thread.lineage.parentThreadId !== parent.thread.id
           ) {
             return yield* failure(
               "thread_not_sendable",
-              "Nothing was sent. This worker needs a fresh session. Start a new delegate_task with a short brief.",
+              "This worker belongs to another thread. Start a new delegate_task with a short brief.",
             );
+          }
+          const { runs } = yield* loadThreadRecords(input.threadId, ["runs"], {
+            runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
+            includeLatestExecutedRun: true,
+          });
+          const latest = latestExecutedRun(runs);
+          if (latest?.completedAt) {
+            const usage = yield* loadThreadRecords(
+              input.threadId,
+              ["providerTurns", "providerThreads"],
+              {
+                providerTurnAttemptIds: latest.activeAttemptId ? [latest.activeAttemptId] : [],
+                providerThreadIds: latest.providerThreadId ? [latest.providerThreadId] : [],
+              },
+            );
+            if (
+              projectChatHandoff(
+                { ...usage, runs },
+                target.thread.modelSelection,
+                yield* DateTime.now,
+              )
+            ) {
+              return yield* failure(
+                "thread_not_sendable",
+                "Nothing was sent. This worker needs a fresh session. Start a new delegate_task with a short brief.",
+              );
+            }
           }
         }
       }

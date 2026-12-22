@@ -3126,7 +3126,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.include(refused.message, "normal task completion");
         }
         const external = ThreadId.make("thread:external");
-        yield* orchestrator.dispatch({
+        const externalThread = {
           type: "thread.create",
           createdBy: "user",
           creationSource: "web",
@@ -3139,7 +3139,50 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           interactionMode: "default",
           branch: null,
           worktreePath: null,
+        } as const;
+        yield* orchestrator.dispatch(externalThread);
+        const otherChat = ThreadId.make("thread:other-chat");
+        yield* orchestrator.dispatch({
+          ...externalThread,
+          commandId: CommandId.make("other-chat:create"),
+          threadId: otherChat,
+          projectChat: {},
         });
+        const sent = yield* service.sendToThread(scope, {
+          threadId: otherChat,
+          message: "Coordinate the review.",
+        });
+        assert.equal(sent.delivery, "started");
+        const closed = ThreadId.make("thread:closed");
+        yield* orchestrator.dispatch({
+          ...externalThread,
+          commandId: CommandId.make("closed:create"),
+          threadId: closed,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("closed:settle"),
+          threadId: closed,
+        });
+        const linkedWorker = ThreadId.make("thread:linked-worker");
+        yield* orchestrator.dispatch({
+          ...externalThread,
+          commandId: CommandId.make("linked-worker:create"),
+          threadId: linkedWorker,
+          linkOrigin: { sessionId: "peer", label: "Peer" },
+          delegatedFrom: {
+            environmentId: EnvironmentId.make("environment:peer"),
+            threadId: parentThreadId,
+            title: "Linked coordinator",
+          },
+        });
+        for (const threadId of [closed, nested.childThreadId!, linkedWorker]) {
+          const refused = yield* service
+            .sendToThread(scope, { threadId, message: "Review the update." })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "thread_not_sendable");
+          assert.include(refused.message, threadId === closed ? "settled" : "another thread");
+        }
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "user",
@@ -3151,6 +3194,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           attachments: [],
           dispatchMode: { type: "start_immediately" },
         });
+        const outgoing = yield* service.sendToThread(scope, {
+          threadId: external,
+          message: "Send the latest draft.",
+          mode: "queue",
+        });
+        assert.equal(outgoing.delivery, "queued");
         const incoming = yield* service.sendToThread(from(external), {
           threadId: parentThreadId,
           message: "The guide is ready.",
