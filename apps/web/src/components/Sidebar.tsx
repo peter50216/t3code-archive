@@ -275,7 +275,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { SidebarProjects, SidebarTabs } from "./sidebar/SidebarProjects";
+import { SidebarProjects, SidebarTabs, useProjectChatGroups } from "./sidebar/SidebarProjects";
 import { isBlockingWorker } from "./chat/workerRequest.logic";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -1255,10 +1255,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   if (tabOverride && tabOverride.route !== tabRoute) setTabOverride(null);
   const allThreads = useQuietThreadShells(threadSearchQuery.trim().length > 0);
   const projectChats = new Map(
-    allThreads
-      .filter((t) => t.projectChat && !t.archivedAt)
-      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map((t) => [threadShellKey(t), t]),
+    allThreads.filter((t) => t.projectChat && !t.archivedAt).map((t) => [threadShellKey(t), t]),
   );
   const projectsTab =
     tabOverride && tabOverride.route === tabRoute
@@ -1683,9 +1680,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
+  const projectChatGroups = useProjectChatGroups(
+    projectsTab,
+    projectChats,
+    allThreads,
+    projectDisplayNameByKey,
+  );
   const navigationRows = projectsTab ? projectChats : threadByKey;
   const orderedRowKeys = projectsTab
-    ? [...projectChats.keys()]
+    ? projectChatGroups.flatMap(({ rows }) => rows.map(({ key }) => key))
     : [...draftIdByRowKey.keys(), ...orderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
@@ -3858,9 +3861,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         <SidebarGroup className="flex-1" role="presentation">
           {projectsTab && (
             <SidebarProjects
-              chats={projectChats}
-              threads={allThreads}
-              projectNames={projectDisplayNameByKey}
+              groups={projectChatGroups}
               environments={environmentLabelById}
               activeKey={routeThreadKey}
               dashboard={dashboard}

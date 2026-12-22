@@ -50,7 +50,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
-import { projectStatuses } from "./chat/projectStatus";
+import { groupProjects, projectStatuses, type ProjectStatus } from "./chat/projectStatus";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
@@ -285,7 +285,6 @@ it("keeps delegated requests and unseen results visible after the project chat g
   const settled = { settledAt: "2026-03-09T10:03:00.000Z", settledOverride: "settled" as const };
   expect(summary({ ...done, ...settled }, { ...failure, ...settled })).toMatchObject({
     kind: "idle",
-    lastCompletion: 0,
   });
   expect(
     projectStatuses(
@@ -293,6 +292,34 @@ it("keeps delegated requests and unseen results visible after the project chat g
       {},
     ).get(key),
   ).toMatchObject({ kind: "idle" });
+});
+
+it("puts pending decisions first even without a chat and separates unseen results from idle projects", () => {
+  const chat = makeThread();
+  const row = (title: string, activity: number, kind?: ProjectStatus["kind"]) => ({
+    title,
+    activity,
+    chat: kind ? chat : undefined,
+    status: kind ? { kind } : undefined,
+  });
+  const groups = groupProjects([
+    row("No chat", 10),
+    row("Seen", 3, "idle"),
+    row("Finished", 9, "done"),
+    row("Running", 7, "working"),
+    row("Failed", 4, "failed"),
+    row("Approval", 1, "approval"),
+    row("Input", 1, "input"),
+    { ...row("Decision", 2), decisions: 1 },
+    row("Recent", 5, "idle"),
+    row("Another", 3, "idle"),
+  ]);
+  expect(groups.map(({ kind, rows }) => [kind, rows.map((row) => row.title)])).toEqual([
+    ["active", ["Decision", "Approval", "Input", "Failed", "Running", "Finished"]],
+    ["idle", ["Recent", "Another", "Seen", "No chat"]],
+  ]);
+  expect(groupProjects([row("Seen", 1, "idle")]).map((group) => group.kind)).toEqual(["idle"]);
+  expect(groupProjects([])).toEqual([]);
 });
 
 function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {

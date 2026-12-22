@@ -1,6 +1,6 @@
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { projectStatuses } from "../chat/projectStatus";
+import { groupProjects, projectStatuses } from "../chat/projectStatus";
 import { ProjectStatusBadge } from "../chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
@@ -45,29 +45,39 @@ function reveal(element: HTMLElement | null) {
   element?.scrollIntoView({ block: "nearest" });
 }
 
+export function useProjectChatGroups(
+  enabled: boolean,
+  chats: ReadonlyMap<string, EnvironmentThreadShell>,
+  threads: readonly EnvironmentThreadShell[],
+  projectNames: ReadonlyMap<string, string>,
+) {
+  const visits = useUiStateStore((state) => (enabled ? state.threadLastVisitedAtById : null));
+  if (!visits) return [];
+  const statuses = projectStatuses(threads, visits);
+  return groupProjects(
+    Array.from(chats, ([key, chat]) => {
+      const status = statuses.get(key);
+      const title = projectNames.get(`${chat.environmentId}:${chat.projectId}`) ?? chat.title;
+      return { key, chat, title, status, activity: status?.activity ?? Date.parse(chat.updatedAt) };
+    }),
+  );
+}
+
 export function SidebarProjects({
-  chats,
-  threads,
-  projectNames,
+  groups,
   environments,
   navigate,
   activeKey,
   dashboard,
   blocking,
 }: {
-  threads: readonly EnvironmentThreadShell[];
-  chats: ReadonlyMap<string, EnvironmentThreadShell>;
-  projectNames: ReadonlyMap<string, string>;
+  groups: ReturnType<typeof useProjectChatGroups>;
   environments: ReadonlyMap<EnvironmentId, string>;
   navigate: (ref: ScopedThreadRef) => void;
   activeKey: string | null;
   dashboard: boolean;
   blocking: number;
 }) {
-  const statuses = projectStatuses(
-    threads,
-    useUiStateStore((state) => state.threadLastVisitedAtById),
-  );
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const count = useOpenQuestionCount() + blocking;
   return (
@@ -87,32 +97,36 @@ export function SidebarProjects({
         {count > 0 && <Badge variant="warning">{count}</Badge>}
       </SidebarMenuButton>
       <div className="my-2 border-t border-sidebar-border" />
-      {Array.from(chats.values(), (chat) => {
-        const ref = scopeThreadRef(chat.environmentId, chat.id);
-        const key = scopedThreadKey(ref);
-        const active = key === activeKey;
-        const status = statuses.get(key);
-        return (
-          <SidebarMenuButton
-            key={key}
-            ref={active ? reveal : undefined}
-            isActive={active}
-            onClick={() => navigate(ref)}
-            title={chat.projectChat?.focus}
-          >
-            <MessagesSquareIcon />
-            <span className="min-w-0 flex-1 truncate" dir="auto">
-              {projectNames.get(`${chat.environmentId}:${chat.projectId}`) ?? chat.title}
-            </span>
-            {environments.size > 1 && (
-              <span className="max-w-12 truncate text-xs text-muted-foreground">
-                {environments.get(chat.environmentId)}
-              </span>
-            )}
-            {status && <ProjectStatusBadge status={status} />}
-          </SidebarMenuButton>
-        );
-      })}
+      {groups.map(({ kind, rows }) => (
+        <section key={kind} className="mb-2">
+          <h2 className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">
+            {kind === "active" ? <T>Active</T> : <T>Idle</T>}
+          </h2>
+          {rows.map(({ key, chat, title, status }) => {
+            const active = key === activeKey;
+            return (
+              <SidebarMenuButton
+                key={key}
+                ref={active ? reveal : undefined}
+                isActive={active}
+                onClick={() => navigate(scopeThreadRef(chat.environmentId, chat.id))}
+                title={chat.projectChat?.focus}
+              >
+                <MessagesSquareIcon />
+                <span className="min-w-0 flex-1 truncate" dir="auto">
+                  {title}
+                </span>
+                {environments.size > 1 && (
+                  <span className="max-w-12 truncate text-xs text-muted-foreground">
+                    {environments.get(chat.environmentId)}
+                  </span>
+                )}
+                {status && <ProjectStatusBadge status={status} />}
+              </SidebarMenuButton>
+            );
+          })}
+        </section>
+      ))}
     </>
   );
 }

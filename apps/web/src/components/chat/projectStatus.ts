@@ -9,7 +9,6 @@ export type ProjectStatus = {
   kind: "approval" | "input" | "failed" | "working" | "done" | "idle";
   count: number;
   activity: number;
-  lastCompletion: number;
 };
 
 function key(row: Shell) {
@@ -49,7 +48,6 @@ export function projectStatuses(
     let running = 0;
     let failed = false;
     let done = false;
-    let lastCompletion = 0;
     let activity = 0;
     const family = [chat];
     for (const row of family) {
@@ -66,8 +64,6 @@ export function projectStatuses(
       failed ||= hasUnseenRunFailure(result);
       if (row.latestRun?.status === "completed" && row.latestRun.completedAt) {
         done ||= hasUnseenCompletion({ ...result, lastVisitedAt: lastVisitedAt ?? row.createdAt });
-        if (row !== chat)
-          lastCompletion = Math.max(lastCompletion, Date.parse(row.latestRun.completedAt));
       }
       if (row !== chat && isThreadWorking(row)) running++;
     }
@@ -90,8 +86,40 @@ export function projectStatuses(
       kind,
       count: approvals + inputs || (kind === "working" ? running : 0),
       activity,
-      lastCompletion,
     });
   }
   return statuses;
+}
+
+type ProjectRow = {
+  title: string;
+  activity: number;
+  status: Pick<ProjectStatus, "kind"> | undefined;
+  decisions?: number;
+  chat: Shell | undefined;
+};
+
+const priority = { approval: 0, input: 0, failed: 1, working: 2, done: 3, idle: 4 };
+
+function projectPriority(row: ProjectRow) {
+  if ((row.decisions ?? 0) > 0) return 0;
+  return priority[row.status?.kind ?? "idle"];
+}
+
+function recentFirst(a: ProjectRow, b: ProjectRow) {
+  return b.activity - a.activity || a.title.localeCompare(b.title);
+}
+
+export function groupProjects<Row extends ProjectRow>(rows: readonly Row[]) {
+  const active: Row[] = [];
+  const idle: Row[] = [];
+  for (const row of rows) {
+    (projectPriority(row) === priority.idle ? idle : active).push(row);
+  }
+  active.sort((a, b) => projectPriority(a) - projectPriority(b) || recentFirst(a, b));
+  idle.sort((a, b) => Number(!!b.chat) - Number(!!a.chat) || recentFirst(a, b));
+  return [
+    { kind: "active", rows: active },
+    { kind: "idle", rows: idle },
+  ].filter((group) => group.rows.length > 0);
 }

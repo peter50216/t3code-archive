@@ -4,7 +4,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { projectStatuses } from "~/components/chat/projectStatus";
+import { groupProjects, projectStatuses } from "~/components/chat/projectStatus";
 import { ProjectStatusBadge } from "~/components/chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
 import { T } from "gt-react";
@@ -19,7 +19,6 @@ import { Badge } from "~/components/ui/badge";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { useQuietThreadShells, useProjects } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "~/state/environments";
 
@@ -59,9 +58,8 @@ function Dashboard() {
     if (rows) rows.push(thread);
     else byProject.set(key, [thread]);
   }
-  const yesterday = Date.parse(`${useNowMinute()}:00.000Z`) - 86_400_000;
-  const cards = projects
-    .map((project) => {
+  const cardGroups = groupProjects(
+    projects.map((project) => {
       const key = projectKey(project.environmentId, project.id);
       const rows = byProject.get(key) ?? [];
       const chat = rows.find((t) => t.projectChat);
@@ -74,20 +72,10 @@ function Dashboard() {
         Math.max(Date.parse(project.updatedAt), status?.activity ?? 0),
       );
       const pending = status?.kind === "approval" || status?.kind === "input";
-      const priority =
-        decisions || pending
-          ? 0
-          : status?.kind === "failed"
-            ? 1
-            : status && (status.kind !== "idle" || status.lastCompletion >= yesterday)
-              ? 2
-              : chat
-                ? 3
-                : 4;
       const inboxCount = pending && decisions === status.count ? 0 : decisions;
-      return { key, project, chat, inboxCount, status, priority, activity };
-    })
-    .toSorted((a, b) => a.priority - b.priority || b.activity - a.activity);
+      return { key, project, chat, inboxCount, status, decisions, title: project.title, activity };
+    }),
+  );
   const inboxEmpty = !groups.length && !waiting.length;
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -138,52 +126,63 @@ function Dashboard() {
             <h2 className="text-base font-semibold">
               <T>Projects</T>
             </h2>
-            {!cards.length && (
+            {!cardGroups.length && (
               <p className="text-sm text-muted-foreground">
                 <T>No projects yet</T>
               </p>
             )}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3">
-              {cards.map(({ key, project, chat, inboxCount, status }) => (
-                <article
-                  key={key}
-                  className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
-                >
-                  <header className="flex min-w-0 items-center gap-2">
-                    <h3 className="min-w-0 flex-1 truncate text-sm font-semibold" dir="auto">
-                      {project.title}
-                    </h3>
-                    {connected.size > 1 && (
-                      <Badge variant="secondary">
-                        <span className="max-w-24 truncate">
-                          {labels.get(project.environmentId) ?? project.environmentId}
-                        </span>
-                      </Badge>
-                    )}
-                    {inboxCount > 0 && (
-                      <Badge variant="warning">
-                        <MessageCircleQuestionIcon />
-                        {inboxCount}
-                      </Badge>
-                    )}
-                  </header>
-                  {chat?.projectChat?.focus && (
-                    <p className="line-clamp-3 text-sm wrap-anywhere" dir="auto">
-                      {chat.projectChat.focus}
-                    </p>
-                  )}
-                  <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    {status ? <ProjectStatusBadge status={status} /> : <T>No project chat yet</T>}
-                  </div>
-                  <div>
-                    <ProjectChatEntry
-                      project={scopeProjectRef(project.environmentId, project.id)}
-                      chatId={chat?.id ?? null}
-                    />
-                  </div>
-                </article>
-              ))}
-            </div>
+            {cardGroups.map(({ kind, rows }) => (
+              <section key={kind} className="space-y-2">
+                <h3 className="text-xs font-medium text-muted-foreground">
+                  {kind === "active" ? <T>Active</T> : <T>Idle</T>}
+                </h3>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3">
+                  {rows.map(({ key, project, chat, inboxCount, status }) => (
+                    <article
+                      key={key}
+                      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
+                    >
+                      <header className="flex min-w-0 items-center gap-2">
+                        <h4 className="min-w-0 flex-1 truncate text-sm font-semibold" dir="auto">
+                          {project.title}
+                        </h4>
+                        {connected.size > 1 && (
+                          <Badge variant="secondary">
+                            <span className="max-w-24 truncate">
+                              {labels.get(project.environmentId) ?? project.environmentId}
+                            </span>
+                          </Badge>
+                        )}
+                        {inboxCount > 0 && (
+                          <Badge variant="warning">
+                            <MessageCircleQuestionIcon />
+                            {inboxCount}
+                          </Badge>
+                        )}
+                      </header>
+                      {chat?.projectChat?.focus && (
+                        <p className="line-clamp-3 text-sm wrap-anywhere" dir="auto">
+                          {chat.projectChat.focus}
+                        </p>
+                      )}
+                      <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        {status ? (
+                          <ProjectStatusBadge status={status} />
+                        ) : (
+                          <T>No project chat yet</T>
+                        )}
+                      </div>
+                      <div>
+                        <ProjectChatEntry
+                          project={scopeProjectRef(project.environmentId, project.id)}
+                          chatId={chat?.id ?? null}
+                        />
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ))}
           </section>
         </div>
       </div>
