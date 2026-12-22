@@ -1166,6 +1166,16 @@ Next step`,
       const nextRun = delivered.runs.find(
         (candidate) => candidate.userMessageId === "message:next",
       )!;
+      assert.deepEqual(
+        delivered.attempts.find((item) => item.id === nextRun.activeAttemptId)?.preparedInputBytes,
+        {
+          prompt: Buffer.byteLength("Next step"),
+          turnNotes: Buffer.byteLength(
+            [colorDismissed("request:second"), colorDismissed("request:first")].join("\n\n"),
+          ),
+          outputInstructions: 0,
+        },
+      );
       assert.deepEqual(yield* noticeStates(threadId), [
         `request:first delivered ${nextRun.id}`,
         `request:second delivered ${nextRun.id}`,

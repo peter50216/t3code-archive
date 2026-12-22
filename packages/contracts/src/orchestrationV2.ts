@@ -1019,6 +1019,14 @@ export function orchestrationV2RunWorkStartedAt(
 
 export const OrchestrationV2RunAttempt = Schema.Struct({
   id: RunAttemptId,
+  /** UTF-8 bytes prepared before adapter-specific prompts, handoffs and native history. */
+  preparedInputBytes: Schema.optional(
+    Schema.Struct({
+      prompt: NonNegativeInt,
+      turnNotes: NonNegativeInt,
+      outputInstructions: NonNegativeInt,
+    }),
+  ),
   // Provider-thread rows can be reused after recovery; retain the native input destination.
   nativeThreadId: Schema.optional(Schema.String),
   runId: RunId,

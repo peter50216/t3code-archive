@@ -3219,6 +3219,11 @@ export const layer: Layer.Layer<
           : { nativeThreadId: runningProviderThread.nativeThreadRef.nativeId }),
         status: "running",
         startedAt: now,
+        preparedInputBytes: {
+          prompt: Buffer.byteLength(promptText),
+          turnNotes: slashCommand ? 0 : Buffer.byteLength(turnContext),
+          outputInstructions: Buffer.byteLength(userText.slice(promptText.length)),
+        },
         startedModes: {
           runtimeMode: projection.thread.runtimeMode,
           interactionMode: projection.thread.interactionMode,

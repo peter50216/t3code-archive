@@ -83,3 +83,20 @@ Rebase with `jj rebase -s <first fork commit> -d <nightly tag>` and resolve bott
 - `pnpm-lock.yaml` on the `tk` tracker commit: fix on that commit with `vp i --fix-lockfile` (with `pnpm` on `PATH`).
 - Translation catalogs: do not merge them by hand. In each fork commit that adds strings, take the parent's catalogs, run `vp run i18n:generate` in the app, and then fill the fork's strings in every locale (`pl` too). Catalog keys are hashes of the English text, so an upstream GT change can move every key.
 - `zh-TW.json`: regenerate it with `bun regen.ts <checkout>` from `~/projects/t3code-zh-tw` and verify with `node scripts/i18n-check.ts`. The zh-TW text of fork strings lives in the generator's `overrides.json`, keyed by the same hashes.
+
+## 4. Inspect project usage
+
+Run this command from the repository root. Use the project ID from `t3_project_list`.
+
+```bash
+node apps/server/scripts/project-turns.ts --database "$HOME/.t3/userdata/statev2.sqlite" --project PROJECT_ID --limit 200
+```
+
+The command opens the database read-only. The JSON contains local identifiers and counts. It omits message text, paths, and tool output.
+
+- Use `turnId` to deduplicate overlapping exports. Compare only rows with the same coverage. A missing counter is unknown.
+- Cache reads and writes are part of input. Reasoning is part of output. Keep provider ledger extras separate to avoid counting child work twice.
+- Use `previousTurnCompletedAt` to measure gaps within a provider thread. A long gap alone cannot prove a cache miss.
+- Compare requested effort with the reported model. An absent effort can mean a provider default. The role hint comes from the delegation prefix.
+- Count message bytes once per message ID and prepared bytes once per attempt ID. The prompt can include expanded references and steering.
+- The byte counters exclude provider instructions, native history, and later handoffs. They cannot establish the token cost of a user's own words.
