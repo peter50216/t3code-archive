@@ -2,17 +2,21 @@ import { useGT } from "gt-react";
 import { Badge } from "../ui/badge";
 import type { ProjectStatus } from "./projectStatus";
 
-export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
+export function useProjectStatusLabels() {
   const gt = useGT();
-  const { kind, count } = status;
-  const label = {
+  return {
     approval: gt`Needs approval`,
     input: gt`Awaiting input`,
     failed: gt`Failed`,
     working: gt`Working`,
     done: gt`Done`,
     idle: gt`Idle`,
-  }[kind];
+  };
+}
+
+export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
+  const { kind, count } = status;
+  const label = useProjectStatusLabels()[kind];
   const variant = (
     {
       approval: "warning",

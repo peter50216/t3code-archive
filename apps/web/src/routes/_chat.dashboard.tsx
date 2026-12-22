@@ -5,10 +5,13 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { groupProjects, projectStatuses } from "~/components/chat/projectStatus";
-import { ProjectStatusBadge } from "~/components/chat/ProjectStatusBadge";
+import { ProjectStatusBadge, useProjectStatusLabels } from "~/components/chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
-import { T } from "gt-react";
-import { MessageCircleQuestionIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { useRef, useState } from "react";
+import { Button } from "~/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
+import { MessageCircleQuestionIcon, SearchIcon, XIcon } from "lucide-react";
 import { ProjectChatEntry } from "~/components/chat/ProjectChatEntry";
 import { isBlockingWorker } from "~/components/chat/workerRequest.logic";
 import { WorkerRequest } from "~/components/chat/WorkerRequest";
@@ -62,23 +65,48 @@ function Dashboard() {
     if (rows) rows.push(thread);
     else byProject.set(key, [thread]);
   }
+  const cards = projects.map((project) => {
+    const key = projectKey(project.environmentId, project.id);
+    const rows = byProject.get(key) ?? [];
+    const chat = rows.find((t) => t.projectChat);
+    const decisions = counts.get(key) ?? 0;
+    const status = chat
+      ? statuses.get(scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id)))
+      : undefined;
+    const activity = rows.reduce(
+      (at, row) => Math.max(at, Date.parse(row.updatedAt)),
+      Math.max(Date.parse(project.updatedAt), status?.activity ?? 0),
+    );
+    const pending = status?.kind === "approval" || status?.kind === "input";
+    const inboxCount = pending && decisions === status.count ? 0 : decisions;
+    return { key, project, chat, inboxCount, status, decisions, title: project.title, activity };
+  });
+  const gt = useGT();
+  const statusLabels = useProjectStatusLabels();
+  const noChat = gt`No project chat yet`;
+  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  function clearSearch() {
+    setQuery("");
+    searchInput.current?.focus();
+  }
+  const term = query.trim().toLowerCase();
   const cardGroups = groupProjects(
-    projects.map((project) => {
-      const key = projectKey(project.environmentId, project.id);
-      const rows = byProject.get(key) ?? [];
-      const chat = rows.find((t) => t.projectChat);
-      const decisions = counts.get(key) ?? 0;
-      const status = chat
-        ? statuses.get(scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id)))
-        : undefined;
-      const activity = rows.reduce(
-        (at, row) => Math.max(at, Date.parse(row.updatedAt)),
-        Math.max(Date.parse(project.updatedAt), status?.activity ?? 0),
-      );
-      const pending = status?.kind === "approval" || status?.kind === "input";
-      const inboxCount = pending && decisions === status.count ? 0 : decisions;
-      return { key, project, chat, inboxCount, status, decisions, title: project.title, activity };
-    }),
+    term
+      ? cards.filter(({ project, chat, status }) => {
+          const matches = (value?: string | null) => value?.toLowerCase().includes(term);
+          return (
+            matches(project.title) ||
+            matches(chat?.projectChat?.focus) ||
+            matches(labels.get(project.environmentId) ?? project.environmentId) ||
+            matches(status ? statusLabels[status.kind] : noChat) ||
+            matches(project.workspaceRoot) ||
+            matches(project.repositoryIdentity?.displayName) ||
+            matches(chat?.branch) ||
+            project.trackedFolders?.some((folder) => matches(folder.name) || matches(folder.path))
+          );
+        })
+      : cards,
   );
   const inboxEmpty = !groups.length && !waiting.length;
   return (
@@ -127,14 +155,68 @@ function Dashboard() {
             ))}
           </section>
           <section className="space-y-3">
-            <h2 className="text-base font-semibold">
-              <T>Projects</T>
-            </h2>
-            {!cardGroups.length && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="text-base font-semibold">
+                <T>Projects</T>
+              </h2>
+              {cards.length > 0 && (
+                <div className="min-w-0 sm:w-72">
+                  <InputGroup>
+                    <InputGroupAddon>
+                      <SearchIcon aria-hidden />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      ref={searchInput}
+                      role="searchbox"
+                      dir="ltr"
+                      enterKeyHint="search"
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-label={gt`Search projects`}
+                      placeholder={gt`Search projects`}
+                      value={query}
+                      onChange={(event) => setQuery(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape" || !query || event.defaultPrevented) return;
+                        event.stopPropagation();
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                        event.preventDefault();
+                        clearSearch();
+                      }}
+                    />
+                    {query && (
+                      <InputGroupAddon align="inline-end">
+                        <Button
+                          size="icon-sm"
+                          variant="ghost-muted"
+                          aria-label={gt`Clear search`}
+                          onClick={clearSearch}
+                        >
+                          <XIcon />
+                        </Button>
+                      </InputGroupAddon>
+                    )}
+                  </InputGroup>
+                </div>
+              )}
+            </div>
+            {!cards.length ? (
               <p className="text-sm text-muted-foreground">
                 <T>No projects yet</T>
               </p>
-            )}
+            ) : !cardGroups.length ? (
+              <div
+                role="status"
+                className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground"
+              >
+                <p>
+                  <T>No matching projects.</T>
+                </p>
+                <Button size="sm" variant="outline" onClick={clearSearch}>
+                  <T>Clear search</T>
+                </Button>
+              </div>
+            ) : null}
             {cardGroups.map(({ kind, rows }) => (
               <section key={kind} className="space-y-2">
                 <h3 className="text-xs font-medium text-muted-foreground">
@@ -170,11 +252,7 @@ function Dashboard() {
                         </p>
                       )}
                       <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        {status ? (
-                          <ProjectStatusBadge status={status} />
-                        ) : (
-                          <T>No project chat yet</T>
-                        )}
+                        {status ? <ProjectStatusBadge status={status} /> : noChat}
                       </div>
                       <div>
                         <ProjectChatEntry
