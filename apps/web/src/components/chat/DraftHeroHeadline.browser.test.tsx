@@ -215,9 +215,7 @@ it("opens the project chat without a turn and pins an existing conversation with
   await using _app = await render(<AppRoot router={router} />, { router: false });
   await page.getByRole("link", { name: "Project chat", exact: true }).last().click();
   await expect.element(page.getByText("Choose a venue for the next session")).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: /Venues.*Room B is available/ }))
-    .toBeVisible();
+  await expect.element(page.getByText("Room B is available").first()).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
   await page.getByRole("button", { name: "Project chat settings" }).click();
   const settings = page.getByRole("dialog");
@@ -235,7 +233,7 @@ it("opens the project chat without a turn and pins an existing conversation with
       expect.objectContaining({
         type: "thread.metadata.update",
         threadId: chat.id,
-        projectChat: { ...chat.projectChat, pinnedThreadIds: [progress.childThreadId, source.id] },
+        projectChat: { ...chat.projectChat, pinnedThreadIds: [source.id] },
       }),
     );
   });
@@ -244,8 +242,9 @@ it("opens the project chat without a turn and pins an existing conversation with
   await expect
     .element(page.getByRole("dialog").getByText("Choose a venue for the next session"))
     .toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Questions", exact: true }).click();
-  await expect.element(page.getByText("No open questions")).toBeVisible();
+  await expect
+    .element(page.getByRole("dialog").getByRole("button", { name: "Questions", exact: true }))
+    .not.toBeInTheDocument();
   expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
   expect(store.getComposerDraft(draftId)?.prompt).toBe("A separate draft");
 });

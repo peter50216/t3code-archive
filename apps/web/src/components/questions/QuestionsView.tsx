@@ -28,7 +28,7 @@ import * as Schema from "effect/Schema";
 import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MessageCircleQuestionIcon } from "lucide-react";
-import { memo, type ReactNode, useState } from "react";
+import { memo, useState } from "react";
 
 import { isElectron } from "~/env";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
@@ -92,21 +92,11 @@ export function QuestionsPage() {
 }
 
 /** Open questions grouped by thread, oldest first. */
-export function QuestionsView({
-  sources,
-  projectId,
-  children,
-}: {
-  readonly children?: ReactNode;
-  readonly sources: ReadonlyArray<QuestionSource>;
-  readonly projectId?: ProjectId;
-}) {
+export function QuestionsView({ sources }: { readonly sources: ReadonlyArray<QuestionSource> }) {
   const gt = useGT();
-  const groups = groupOpenQuestions(sources).filter(
-    (group) => projectId === undefined || group.projectId === projectId,
-  );
+  const groups = groupOpenQuestions(sources);
   const loading = groups.length === 0 && sources.some((source) => source.result._tag === "Initial");
-  if (groups.length === 0 && !children) {
+  if (groups.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
         {loading ? (
@@ -120,11 +110,9 @@ export function QuestionsView({
                 <MessageCircleQuestionIcon />
               </EmptyMedia>
               <EmptyTitle>{gt`No open questions`}</EmptyTitle>
-              {projectId === undefined && (
-                <EmptyDescription>
-                  {gt`When an agent asks a question that does not stop its work, it shows here until you answer it.`}
-                </EmptyDescription>
-              )}
+              <EmptyDescription>
+                {gt`When an agent asks a question that does not stop its work, it shows here until you answer it.`}
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -134,7 +122,6 @@ export function QuestionsView({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 py-4 sm:px-6 sm:py-6 [@media(max-height:32rem)]:py-1">
-        {children}
         {groups.map((group) => (
           <QuestionThreadSection key={group.key} group={group} />
         ))}
@@ -149,7 +136,7 @@ function QuestionAge({ createdAt }: { readonly createdAt: string }) {
   return formatRelativeTimeLabel(createdAt, m, Date.parse(`${nowMinute}:00.000Z`));
 }
 
-const QuestionThreadSection = memo(function QuestionThreadSection({
+export const QuestionThreadSection = memo(function QuestionThreadSection({
   group,
 }: {
   readonly group: QuestionThreadGroup;

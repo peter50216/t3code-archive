@@ -275,7 +275,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { SidebarProjectChats } from "./sidebar/SidebarProjectChats";
+import { SidebarProjects, SidebarTabs } from "./sidebar/SidebarProjects";
+import { isBlockingWorker } from "./chat/workerRequest.logic";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -1238,14 +1239,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
-  const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
-  const threads =
-    excludedEnvironmentIds.size === 0
-      ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const [preferProjects, setPreferProjects] = useLocalStorage(
+    "sidebar-projects-tab",
+    false,
+    Schema.Boolean,
+  );
+  const dashboard = routeUtilityPathname === "/dashboard" || routeUtilityPathname === "/dashboard/";
+  const tabRoute =
+    routeThreadKey ??
+    (routeTarget?.kind === "draft" ? `draft:${routeTarget.draftId}` : routeUtilityPathname);
+  const [tabOverride, setTabOverride] = useState<{
+    route: string | null;
+    projects: boolean;
+  } | null>(null);
+  if (tabOverride && tabOverride.route !== tabRoute) setTabOverride(null);
+  const allThreads = useQuietThreadShells(threadSearchQuery.trim().length > 0);
+  const projectChats = new Map(
+    allThreads
+      .filter((t) => t.projectChat && !t.archivedAt)
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((t) => [threadShellKey(t), t]),
+  );
+  const projectsTab =
+    tabOverride && tabOverride.route === tabRoute
+      ? tabOverride.projects
+      : dashboard ||
+        (routeThreadKey
+          ? projectChats.has(routeThreadKey)
+          : routeTarget?.kind === "draft"
+            ? false
+            : preferProjects);
+  const isSearchingThreads = !projectsTab && threadSearchQuery.trim().length > 0;
+  const showRecentSearches =
+    !projectsTab && searchFocused && !isSearchingThreads && recentSearches.length > 0;
+  const showThreadList = !projectsTab && !isSearchingThreads && !showRecentSearches;
+  const threads = allThreads.filter(
+    (thread) => !thread.projectChat && !excludedEnvironmentIds.has(thread.environmentId),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1653,7 +1683,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  const navigationRows = projectsTab ? projectChats : threadByKey;
+  const orderedRowKeys = projectsTab
+    ? [...projectChats.keys()]
+    : [...draftIdByRowKey.keys(), ...orderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
@@ -3642,7 +3675,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
-        const targetThread = threadByKey.get(targetRowKey);
+        const targetThread = navigationRows.get(targetRowKey);
         if (targetDraftId === undefined && !targetThread) return false;
         event.preventDefault();
         event.stopPropagation();
@@ -3686,7 +3719,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
-    threadByKey,
+    navigationRows,
   ]);
 
   const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
@@ -3773,53 +3806,70 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) setSearchHighlightKey(null);
             }}
           >
-            <SidebarThreadHeader
-              hasProjects={projects.length > 0 || excludedIds.length > 0}
-              projectScope={
-                <SidebarProjectScopeMenu
-                  environments={environments}
-                  excludedEnvironmentIds={excludedEnvironmentIds}
-                  onChangeEnvironmentFilter={changeEnvironmentFilter}
-                  scopeGroups={scopeGroups}
-                  scopedProjectGroups={scopedProjectGroups}
-                  projectScopeKeys={projectScopeKeys}
-                  showProjectEnvironments={showProjectEnvironments}
-                  primaryEnvironmentId={primaryEnvironmentId}
-                  environmentMachineById={environmentMachineById}
-                  keybindings={keybindings}
-                  onSetProjectScopeKeys={setProjectScopeKeys}
-                  onToggleProjectScopeKey={toggleProjectScopeKey}
-                  onOpenProjectSettings={openProjectSettings}
-                  onOpenAddProject={openAddProjectCommandPalette}
-                />
-              }
-              onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
-              newThreadShortcutLabel={newThreadShortcutLabel}
-              newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
-              showNewThreadInProjectHint={!canReuseCurrentProject}
-              searchInputRef={threadSearchInputRef}
-              searchQuery={threadSearchQuery}
-              onSearchQueryChange={changeThreadSearch}
-              onSearchFocus={() => setSearchFocused(true)}
-              onSearchKeyDown={handleThreadSearchKeyDown}
-              isSearching={isSearchingThreads}
-              searchResultCount={searchResultKeys.length}
-              activeSearchResultIndex={activeSearchResultIndex}
-              onClearSearch={clearThreadSearch}
+            <SidebarTabs
+              projects={projectsTab}
+              select={(value) => {
+                setTabOverride({ route: tabRoute, projects: value });
+                setPreferProjects(value);
+                clearSelection();
+                clearThreadSearch();
+              }}
             />
-            {showThreadList && (
-              <SidebarProjectChats
-                threads={threads}
-                projectNames={projectDisplayNameByKey}
-                environments={environmentLabelById}
-                navigate={navigateToThread}
+            {!projectsTab && (
+              <SidebarThreadHeader
+                hasProjects={projects.length > 0 || excludedIds.length > 0}
+                projectScope={
+                  <SidebarProjectScopeMenu
+                    environments={environments}
+                    excludedEnvironmentIds={excludedEnvironmentIds}
+                    onChangeEnvironmentFilter={changeEnvironmentFilter}
+                    scopeGroups={scopeGroups}
+                    scopedProjectGroups={scopedProjectGroups}
+                    projectScopeKeys={projectScopeKeys}
+                    showProjectEnvironments={showProjectEnvironments}
+                    primaryEnvironmentId={primaryEnvironmentId}
+                    environmentMachineById={environmentMachineById}
+                    keybindings={keybindings}
+                    onSetProjectScopeKeys={setProjectScopeKeys}
+                    onToggleProjectScopeKey={toggleProjectScopeKey}
+                    onOpenProjectSettings={openProjectSettings}
+                    onOpenAddProject={openAddProjectCommandPalette}
+                  />
+                }
+                onNewThread={handleNewThreadClick}
+                newThreadDisabled={projects.length === 0}
+                newThreadShortcutLabel={newThreadShortcutLabel}
+                newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
+                showNewThreadInProjectHint={!canReuseCurrentProject}
+                searchInputRef={threadSearchInputRef}
+                searchQuery={threadSearchQuery}
+                onSearchQueryChange={changeThreadSearch}
+                onSearchFocus={() => setSearchFocused(true)}
+                onSearchKeyDown={handleThreadSearchKeyDown}
+                isSearching={isSearchingThreads}
+                searchResultCount={searchResultKeys.length}
+                activeSearchResultIndex={activeSearchResultIndex}
+                onClearSearch={clearThreadSearch}
               />
             )}
           </SidebarGroup>
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {projectsTab && (
+            <SidebarProjects
+              chats={projectChats}
+              threads={allThreads}
+              projectNames={projectDisplayNameByKey}
+              environments={environmentLabelById}
+              activeKey={routeThreadKey}
+              dashboard={dashboard}
+              navigate={navigateToThread}
+              blocking={
+                allThreads.filter((t) => !t.archivedAt && isBlockingWorker(t.source)).length
+              }
+            />
+          )}
           {showRecentSearches ? (
             <>
               <ul

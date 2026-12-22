@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -6,7 +5,6 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-  ScopedThreadRef,
   ProjectChatSettings,
   ThreadId,
 } from "@t3tools/contracts";
@@ -34,15 +32,15 @@ import {
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useDestinationThreadShells } from "~/state/entities";
-import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
+import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { groupOpenQuestions } from "../questions/questions.logic";
 import { useOpenQuestionSources } from "../questions/useOpenQuestions";
-import { QuestionCard, QuestionsView } from "../questions/QuestionsView";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { ChildApproval } from "./ChildThreadApprovals";
+import { isBlockingWorker } from "./workerRequest.logic";
+import { WorkerRequest } from "./WorkerRequest";
 import { ProjectChatSettingsDialog } from "./ProjectChatSettingsDialog";
 import { ProjectChatUsage } from "./ProjectChatUsage";
 
@@ -96,35 +94,6 @@ function WorkStatus({ task }: { task: OrchestrationV2Subagent }) {
   return <CircleDotIcon aria-label={gt`In progress`} className="size-4 shrink-0 text-primary" />;
 }
 
-function WorkerResponse({
-  thread,
-  worker,
-  canOperate,
-}: {
-  thread: ScopedThreadRef;
-  worker: OrchestrationV2ThreadShell;
-  canOperate: boolean;
-}) {
-  const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(thread));
-  const requestId = worker.pendingRuntimeRequest?.id;
-  const approval = requests?.approvals.find((item) => item.requestId === requestId);
-  if (approval)
-    return (
-      <ChildApproval key={approval.requestId} entry={{ thread, title: worker.title, approval }} />
-    );
-  const prompt = requests?.userInputs.find((item) => item.requestId === requestId);
-  if (prompt?.responseCapability !== "live") return null;
-  return (
-    <QuestionCard
-      key={JSON.stringify([prompt.requestId, canOperate])}
-      environmentId={thread.environmentId}
-      projectId={worker.projectId}
-      item={{ threadId: thread.threadId, prompt }}
-      canOperate={canOperate}
-    />
-  );
-}
-
 function ProjectChat({
   thread,
   projection,
@@ -138,7 +107,6 @@ function ProjectChat({
   const gt = useGT();
   const [collapsed, setCollapsed] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [questions, setQuestions] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -152,23 +120,20 @@ function ProjectChat({
   );
   // The shared inbox includes only message-mode questions. A live request blocks its worker.
   const waiting = childShells.filter(
-    (child) =>
-      child.projectId === thread.projectId &&
-      child.pendingRuntimeRequest?.blocking !== false &&
-      subagentRequest(child) !== null,
+    (child) => child.projectId === thread.projectId && isBlockingWorker(child),
   );
-  const questionCount = groups.reduce((n, group) => n + group.questions.length, waiting.length);
+  const questionCount = groups.reduce((n, group) => n + group.questions.length, 0);
   const [focused, setFocused] = useState<ThreadId>();
   const project = scopeProjectRef(thread.environmentId, thread.projectId);
   const open = sheet ? sheetOpen : !collapsed;
   const setOpen = (value: boolean) => (sheet ? setSheetOpen(value) : setCollapsed(!value));
-  const pins = settings.pinnedThreadIds ?? [];
   const byChild = new Map<ThreadId, OrchestrationV2Subagent>();
   for (const task of tasks) {
     if (task.origin !== "app_owned" || !task.childThreadId) continue;
     const last = byChild.get(task.childThreadId);
     if (!last || taskTime(task) >= taskTime(last)) byChild.set(task.childThreadId, task);
   }
+  const pins = (settings.pinnedThreadIds ?? []).filter((id) => !byChild.has(id));
   const work = [...byChild].toSorted(
     ([, a], [, b]) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
   );
@@ -177,7 +142,7 @@ function ProjectChat({
       (item) =>
         item.projectId === thread.projectId &&
         item.environmentId === thread.environmentId &&
-        item.id !== thread.id &&
+        !item.projectChat &&
         !item.archivedAt &&
         !item.delegatedFrom &&
         !item.workflowRun &&
@@ -208,14 +173,13 @@ function ProjectChat({
   );
   const lastResult = results[0];
   const workToShow = work
-    .filter(
-      ([id, task], index) => index < 8 || pins.includes(id) || !task.completedAt || showHistory,
-    )
+    .filter(([, task], index) => index < 8 || !task.completedAt || showHistory)
     .toSorted(([a], [b]) => Number(b === focused) - Number(a === focused));
   const write = async (
     projectChat: ProjectChatSettings | null,
-    selection = thread.modelSelection,
+    selected?: EnvironmentThreadShell["modelSelection"],
   ) => {
+    const selection = selected ?? thread.modelSelection;
     if (pending) return false;
     setPending(true);
     const result = await updateMetadata({
@@ -268,15 +232,9 @@ function ProjectChat({
       {label}
     </Link>
   );
-  const showWork = () => {
-    setFocused(undefined);
-    setQuestions(false);
-    setOpen(true);
-  };
   const showItem = (id: ThreadId) => {
     setFocused(id);
     setSearch("");
-    setQuestions(false);
     setOpen(true);
   };
   const attention = (id: ThreadId) => {
@@ -307,22 +265,10 @@ function ProjectChat({
   const panel = (
     <div className="flex h-full min-h-0 min-w-0 flex-col max-sm:pb-safe">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:h-11 sm:gap-1">
-        <Button
-          variant={!questions ? "secondary" : "ghost-muted"}
-          size="sm-touch"
-          onClick={showWork}
-        >
-          <ListChecksIcon />
+        <h2 className="flex items-center gap-2 px-2 text-sm font-medium">
+          <ListChecksIcon className="size-4" />
           <T>Progress</T>
-        </Button>
-        <Button
-          variant={questions ? "secondary" : "ghost-muted"}
-          size="sm-touch"
-          onClick={() => setQuestions(true)}
-        >
-          <T>Questions</T>
-          {questionCount > 0 && <span className="tabular-nums">{questionCount}</span>}
-        </Button>
+        </h2>
         <span className="ml-auto" />
         {canOperate && (
           <Button
@@ -344,182 +290,162 @@ function ProjectChat({
           <XIcon />
         </Button>
       </div>
-      {questions ? (
-        <QuestionsView sources={sources} projectId={thread.projectId}>
-          {waiting.length > 0 &&
-            waiting.map((worker) => {
-              const ref = scopeThreadRef(thread.environmentId, worker.id);
-              return (
-                <section key={worker.id} className="flex min-w-0 flex-col gap-2">
-                  <Link
-                    to="/$environmentId/$threadId"
-                    params={buildThreadRouteParams(ref)}
-                    className="flex min-w-0 items-center gap-2 px-1 text-sm font-medium hover:underline max-sm:py-1"
-                  >
-                    <span className="min-w-0 flex-1 truncate" dir="auto">
-                      {worker.title}
-                    </span>
-                    <span className="shrink-0 text-xs text-primary">
-                      {subagentRequest(worker) === "approval" ? (
-                        <T>Open approval</T>
-                      ) : (
-                        <T>Open question</T>
-                      )}
-                    </span>
-                  </Link>
-                  {worker.pendingRuntimeRequest && !worker.pendingRuntimeRequest.userOnly && (
-                    <WorkerResponse thread={ref} worker={worker} canOperate={canOperate} />
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
+        {waiting.map((worker) => (
+          <WorkerRequest key={worker.id} worker={worker} environmentId={thread.environmentId} />
+        ))}
+        {questionCount > 0 && (
+          <Link
+            to="/dashboard"
+            className="flex items-center gap-2 text-sm text-primary hover:underline"
+          >
+            <MessageCircleQuestionIcon className="size-4" />
+            <T>Open questions</T> · {questionCount}
+            <ChevronRightIcon className="size-4" />
+          </Link>
+        )}
+        <section className="space-y-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <TargetIcon className="size-3.5" />
+            <T>Project focus</T>
+          </div>
+          {settings.focus ? (
+            <p className="whitespace-pre-wrap text-sm wrap-anywhere" dir="auto">
+              {settings.focus}
+            </p>
+          ) : canOperate ? (
+            <Button
+              variant="outline"
+              size="sm-touch"
+              onClick={() => setEditing(true)}
+            >{gt`Set project focus`}</Button>
+          ) : null}
+          <ProjectChatUsage
+            usage={lastTurn?.turnTokenUsage}
+            prepared={attempt?.preparedInputBytes}
+            model={lastTurn?.model ?? thread.modelSelection.model}
+          />
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-muted-foreground">
+            <T>Delegated tasks</T>
+          </h3>
+          {!work.length && (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              <T>Ask for work in the chat. Track it here.</T>
+            </p>
+          )}
+          {workToShow.map(([id, task]) => {
+            const detail = task.result || task.progress;
+            const request = attention(id);
+            return (
+              <article
+                key={id}
+                ref={id === focused ? revealProjectItem : undefined}
+                className={cn(
+                  "space-y-1.5 rounded-lg border bg-background p-2.5",
+                  id === focused && "border-primary/50",
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <WorkStatus task={task} />
+                  {link(id, taskTitle(task))}
+                </div>
+                <div className="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
+                  {request ? (
+                    <Link
+                      to="/dashboard"
+                      className="shrink-0 font-medium text-primary hover:underline max-sm:py-2 max-sm:text-sm"
+                    >
+                      {request}
+                    </Link>
+                  ) : (
+                    <span>{state(task)}</span>
                   )}
-                </section>
-              );
-            })}
-        </QuestionsView>
-      ) : (
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
-          <section className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-              <TargetIcon className="size-3.5" />
-              <T>Project focus</T>
-            </div>
-            {settings.focus ? (
-              <p className="whitespace-pre-wrap text-sm wrap-anywhere" dir="auto">
-                {settings.focus}
-              </p>
-            ) : canOperate ? (
-              <Button
-                variant="outline"
-                size="sm-touch"
-                onClick={() => setEditing(true)}
-              >{gt`Set project focus`}</Button>
-            ) : null}
-            <ProjectChatUsage
-              usage={lastTurn?.turnTokenUsage}
-              prepared={attempt?.preparedInputBytes}
-              model={lastTurn?.model ?? thread.modelSelection.model}
-            />
-          </section>
+                  {!task.projectWorkUsage && task.model && (
+                    <span className="truncate"> · {task.model}</span>
+                  )}
+                </div>
+                {detail && (
+                  <details className="group/result text-xs leading-relaxed text-muted-foreground">
+                    <summary className="cursor-pointer list-none">
+                      <span
+                        className="line-clamp-3 wrap-anywhere group-open/result:hidden"
+                        dir="auto"
+                      >
+                        {detail.slice(0, 280)}
+                      </span>
+                      <span className="hidden group-open/result:inline">{gt`Show less`}</span>
+                    </summary>
+                    <p className="mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
+                      {detail.slice(0, 2000)}
+                    </p>
+                  </details>
+                )}
+                <ProjectChatUsage
+                  usage={task.projectWorkUsage?.usage}
+                  prepared={task.projectWorkUsage?.prepared}
+                  model={task.executedModel ?? task.model ?? ""}
+                />
+              </article>
+            );
+          })}
+          {work.length > 8 && (
+            <Button
+              variant="ghost-muted"
+              size="sm-touch"
+              onClick={() => setShowHistory(!showHistory)}
+            >
+              {showHistory ? gt`Show less` : gt`Show more`}
+            </Button>
+          )}
+        </section>
+        {(recent.length > 0 || pins.length > 0) && (
           <section className="space-y-2">
             <h3 className="text-xs font-medium text-muted-foreground">
-              <T>Delegated tasks</T>
+              <T>Recent general threads</T>
             </h3>
-            {!work.length && (
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                <T>Ask for work in the chat. Track it here and pin what matters.</T>
-              </p>
-            )}
-            {workToShow.map(([id, task]) => {
-              const detail = task.result || task.progress;
-              const request = attention(id);
-              return (
-                <article
-                  key={id}
-                  ref={id === focused ? revealProjectItem : undefined}
-                  className={cn(
-                    "space-y-1.5 rounded-lg border bg-background p-2.5",
-                    id === focused && "border-primary/50",
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <WorkStatus task={task} />
-                    {link(id, taskTitle(task))}
-                    {pinButton(id)}
-                  </div>
-                  <div className="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
-                    {request ? (
-                      <button
-                        type="button"
-                        className="shrink-0 font-medium text-primary hover:underline max-sm:py-2 max-sm:text-sm"
-                        onClick={() => setQuestions(true)}
-                      >
-                        {request}
-                      </button>
-                    ) : (
-                      <span>{state(task)}</span>
-                    )}
-                    {!task.projectWorkUsage && task.model && (
-                      <span className="truncate"> · {task.model}</span>
-                    )}
-                  </div>
-                  {detail && (
-                    <details className="group/result text-xs leading-relaxed text-muted-foreground">
-                      <summary className="cursor-pointer list-none">
-                        <span
-                          className="line-clamp-3 wrap-anywhere group-open/result:hidden"
-                          dir="auto"
-                        >
-                          {detail.slice(0, 280)}
-                        </span>
-                        <span className="hidden group-open/result:inline">{gt`Show less`}</span>
-                      </summary>
-                      <p className="mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
-                        {detail.slice(0, 2000)}
-                      </p>
-                    </details>
-                  )}
-                  <ProjectChatUsage
-                    usage={task.projectWorkUsage?.usage}
-                    prepared={task.projectWorkUsage?.prepared}
-                    model={task.executedModel ?? task.model ?? ""}
-                  />
-                </article>
-              );
-            })}
-            {work.length > 8 && (
-              <Button
-                variant="ghost-muted"
-                size="sm-touch"
-                onClick={() => setShowHistory(!showHistory)}
-              >
-                {showHistory ? gt`Show less` : gt`Show more`}
-              </Button>
-            )}
-          </section>
-          {(recent.length > 0 || pins.some((id) => !byChild.has(id))) && (
-            <section className="space-y-2">
-              <h3 className="text-xs font-medium text-muted-foreground">
-                <T>Recent threads</T>
-              </h3>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                <T>
-                  Pin a thread to include a short excerpt from its latest reply. It stays asleep.
-                </T>
-              </p>
-              {pins
-                .filter((id) => !byChild.has(id) && !recent.some((item) => item.id === id))
-                .map((id) => (
-                  <div className="flex items-center gap-2" key={id}>
-                    <span className="flex-1 text-sm">{gt`Thread unavailable`}</span>
-                    {pinButton(id)}
-                  </div>
-                ))}
-              {recent.length > 8 && (
-                <Input
-                  type="search"
-                  size="compact"
-                  aria-label={gt`Search threads`}
-                  placeholder={gt`Search threads`}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              )}
-              {references.length === 0 && query && (
-                <p className="text-xs text-muted-foreground">{gt`No threads found`}</p>
-              )}
-              {references.map(({ id, title, latestUserAuthoredMessageAt, createdAt }) => (
-                <div
-                  className={cn("flex items-center gap-2", focused === id && "text-primary")}
-                  key={id}
-                  ref={id === focused ? revealProjectItem : undefined}
-                >
-                  {link(id, title)}
-                  <ReferenceTime at={latestUserAuthoredMessageAt ?? createdAt} />
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              <T>
+                Delegated work syncs automatically. Pin a general thread to include its latest reply
+                as a reference.
+              </T>
+            </p>
+            {pins
+              .filter((id) => !recent.some((item) => item.id === id))
+              .map((id) => (
+                <div className="flex items-center gap-2" key={id}>
+                  <span className="flex-1 text-sm">{gt`Thread unavailable`}</span>
                   {pinButton(id)}
                 </div>
               ))}
-            </section>
-          )}
-        </div>
-      )}
+            {recent.length > 8 && (
+              <Input
+                type="search"
+                size="compact"
+                aria-label={gt`Search threads`}
+                placeholder={gt`Search threads`}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            )}
+            {references.length === 0 && query && (
+              <p className="text-xs text-muted-foreground">{gt`No threads found`}</p>
+            )}
+            {references.map(({ id, title, latestUserAuthoredMessageAt, createdAt }) => (
+              <div
+                className={cn("flex items-center gap-2", focused === id && "text-primary")}
+                key={id}
+                ref={id === focused ? revealProjectItem : undefined}
+              >
+                {link(id, title)}
+                <ReferenceTime at={latestUserAuthoredMessageAt ?? createdAt} />
+                {pinButton(id)}
+              </div>
+            ))}
+          </section>
+        )}
+      </div>
     </div>
   );
   return (
@@ -530,14 +456,7 @@ function ProjectChat({
             {(sheet || !open || pins.length > 0) && (
               <div className="flex min-w-0 items-center gap-1.5">
                 {(sheet || !open) && (
-                  <Button
-                    size="sm"
-                    variant="ghost-muted"
-                    onClick={() => {
-                      setQuestions(false);
-                      setOpen(!open || questions);
-                    }}
-                  >
+                  <Button size="sm" variant="ghost-muted" onClick={() => setOpen(!open)}>
                     <PanelRightIcon />
                     <T>Progress</T>
                     {work.length > 0 && <span>{work.length}</span>}
@@ -545,52 +464,30 @@ function ProjectChat({
                 )}
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
                   {pins.map((id) => {
-                    const task = byChild.get(id);
-                    const title = task ? taskTitle(task) : recent.find((t) => t.id === id)?.title;
+                    const title = recent.find((t) => t.id === id)?.title;
                     if (!title) return null;
-                    const update =
-                      task &&
-                      (attention(id) ??
-                        (task.completedAt ? state(task) : task.progress || state(task)));
                     return (
                       <Button
                         key={id}
                         className="max-w-full shrink-0"
-                        size={sheet && update ? "sm-touch" : "compact"}
+                        size="compact"
                         variant="secondary"
                         onClick={() => showItem(id)}
-                        title={update || title}
+                        title={title}
                       >
-                        {task ? <WorkStatus task={task} /> : <PinIcon />}
-                        <span className="flex min-w-0 items-center gap-1.5 text-left max-sm:flex-col max-sm:items-stretch max-sm:gap-0 max-sm:text-xs">
-                          <span className="min-w-0 max-w-32 truncate" dir="auto">
-                            {title}
-                          </span>
-                          {update && (
-                            <span
-                              className="min-w-0 max-w-40 truncate text-muted-foreground"
-                              dir="auto"
-                            >
-                              {update}
-                            </span>
-                          )}
+                        <PinIcon />
+                        <span className="min-w-0 max-w-32 truncate" dir="auto">
+                          {title}
                         </span>
                       </Button>
                     );
                   })}
                 </div>
-                {(sheet || !open) && (
-                  <Button
-                    size="sm"
-                    variant={questionCount ? "secondary" : "ghost-muted"}
-                    onClick={() => {
-                      setQuestions(true);
-                      setOpen(true);
-                    }}
-                  >
+                {(sheet || !open) && waiting.length + questionCount > 0 && (
+                  <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
                     <MessageCircleQuestionIcon />
                     <T>Questions</T>
-                    {questionCount > 0 && <span>{questionCount}</span>}
+                    {waiting.length + questionCount}
                   </Button>
                 )}
               </div>
@@ -632,7 +529,7 @@ function ProjectChat({
       ) : (
         open && (
           <aside
-            className={cn("min-h-0 w-80 shrink-0 border-l bg-muted/20", questions && "w-96")}
+            className="min-h-0 w-80 shrink-0 border-l bg-muted/20"
             aria-label={gt`Project chat`}
           >
             {panel}

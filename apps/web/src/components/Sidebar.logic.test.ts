@@ -50,6 +50,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
+import { projectStatuses } from "./chat/projectStatus";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
@@ -248,6 +249,45 @@ describe("resolveThreadStatusPill", () => {
     expect(resolveThreadListStatus(blocked)).toBe("waiting");
     expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
   });
+});
+
+it("keeps delegated requests and unseen results visible after the project chat goes idle", () => {
+  const chat = { ...makeThread(), projectChat: {}, lastVisitedAt: "2026-03-09T10:01:00.000Z" };
+  const key = scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id));
+  const worker = (id: string, parent: Thread, status: "running" | "failed" | "completed") =>
+    presentThreadShell(localEnvironmentId, {
+      ...makeThread().source,
+      id: ThreadId.make(id),
+      projectChat: null,
+      lineage: { ...chat.lineage, relationshipToParent: "subagent", parentThreadId: parent.id },
+      latestRunId: RunId.make(id),
+      status,
+      lastVisitedAt: null,
+      latestRunCompletedAt:
+        status === "running" ? null : DateTime.makeUnsafe("2026-03-09T10:02:00.000Z"),
+    });
+  const first = worker("first", chat, "running");
+  const nested = worker("nested", first, "running");
+  const failure = worker("failed", chat, "failed");
+  const done = worker("done", chat, "completed");
+  const summary = (...workers: Thread[]) => projectStatuses([chat, ...workers], {}).get(key);
+  expect(summary(first, nested)).toMatchObject({ kind: "working", count: 2 });
+  expect(summary(first, nested, failure)).toMatchObject({ kind: "failed" });
+  expect(summary(first, { ...nested, openQuestionCount: 2 }, failure)).toMatchObject({
+    kind: "input",
+    count: 2,
+  });
+  expect(summary(first, { ...nested, hasPendingApprovals: true }, failure)).toMatchObject({
+    kind: "approval",
+    count: 1,
+  });
+  expect(summary(done)).toMatchObject({ kind: "done" });
+  expect(
+    projectStatuses(
+      [{ ...chat, lastVisitedAt: "2026-03-09T10:03:00.000Z" }, failure, done],
+      {},
+    ).get(key),
+  ).toMatchObject({ kind: "idle" });
 });
 
 function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {

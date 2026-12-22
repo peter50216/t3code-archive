@@ -1,5 +1,10 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AuthOrchestrationOperateScope, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ScopedProjectRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
@@ -18,29 +23,28 @@ import { useProjectChatDefaults } from "./ProjectChatSettingsDialog";
 export function ProjectChatEntry({
   project,
   draftId,
+  chatId,
 }: {
   project: ScopedProjectRef;
-  draftId: DraftId;
+  draftId?: DraftId;
+  chatId?: ThreadId | null;
 }) {
-  const gt = useGT();
   const { environments } = useEnvironments();
   const enabled =
     environments.find((e) => e.environmentId === project.environmentId)?.serverConfig?.environment
       .capabilities.projectChat === true;
-  const canOperate = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
-  const create = useOrchestrationCommand(threadEnvironment.create);
-  const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
-  const { preferred } = useProjectChatDefaults(project);
-  const chat = useDestinationThreadShells(enabled).find(
-    (t) =>
-      t.environmentId === project.environmentId &&
-      t.projectId === project.projectId &&
-      t.projectChat &&
-      !t.archivedAt,
-  );
-  if (!enabled) return null;
-  if (chat) {
+  const threads = useDestinationThreadShells(enabled && chatId === undefined);
+  const existing =
+    chatId === undefined
+      ? threads.find(
+          (t) =>
+            t.environmentId === project.environmentId &&
+            t.projectId === project.projectId &&
+            t.projectChat &&
+            !t.archivedAt,
+        )?.id
+      : chatId;
+  if (existing) {
     return (
       <Button
         size="sm-touch"
@@ -48,7 +52,7 @@ export function ProjectChatEntry({
         render={
           <Link
             to="/$environmentId/$threadId"
-            params={buildThreadRouteParams(scopeThreadRef(chat.environmentId, chat.id))}
+            params={buildThreadRouteParams(scopeThreadRef(project.environmentId, existing))}
           />
         }
       >
@@ -57,11 +61,30 @@ export function ProjectChatEntry({
       </Button>
     );
   }
+  return enabled ? <StartProjectChat project={project} draftId={draftId} /> : null;
+}
+
+function StartProjectChat({
+  project,
+  draftId,
+}: {
+  project: ScopedProjectRef;
+  draftId: DraftId | undefined;
+}) {
+  const gt = useGT();
+  const canOperate = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
+  const create = useOrchestrationCommand(threadEnvironment.create);
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const { preferred, settings } = useProjectChatDefaults(project);
   if (!canOperate) return null;
   const start = async () => {
     if (!preferred || creating) return;
-    const draft = useComposerDraftStore.getState().getDraftSession(draftId);
-    if (draft?.environmentId !== project.environmentId || draft.projectId !== project.projectId)
+    const draft = draftId ? useComposerDraftStore.getState().getDraftSession(draftId) : null;
+    if (
+      draftId &&
+      (draft?.environmentId !== project.environmentId || draft.projectId !== project.projectId)
+    )
       return;
     setCreating(true);
     const threadId = newThreadId();
@@ -73,7 +96,9 @@ export function ProjectChatEntry({
         title: gt`Project chat`,
         projectChat: {},
         modelSelection: preferred,
-        runtimeMode: draft.runtimeMode,
+        runtimeMode:
+          draft?.runtimeMode ??
+          resolveProjectSettings(settings, project.projectId).settings.defaultRuntimeMode,
         interactionMode: "default",
         branch: null,
         worktreePath: null,
@@ -83,7 +108,7 @@ export function ProjectChatEntry({
     if (result._tag !== "Success") return;
     const ref = scopeThreadRef(project.environmentId, threadId);
     const store = useComposerDraftStore.getState();
-    const prompt = store.getComposerDraft(draftId)?.prompt;
+    const prompt = draftId && store.getComposerDraft(draftId)?.prompt;
     if (prompt) store.setPrompt(ref, prompt);
     await navigate({
       to: "/$environmentId/$threadId",
