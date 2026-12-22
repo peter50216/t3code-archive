@@ -13,7 +13,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
-import { ProjectChatSettingsDialog } from "./ProjectChatSettingsDialog";
+import { useProjectChatDefaults } from "./ProjectChatSettingsDialog";
 
 export function ProjectChatEntry({
   project,
@@ -30,7 +30,8 @@ export function ProjectChatEntry({
   const canOperate = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
   const create = useOrchestrationCommand(threadEnvironment.create);
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const { preferred } = useProjectChatDefaults(project);
   const chat = useDestinationThreadShells(enabled).find(
     (t) =>
       t.environmentId === project.environmentId &&
@@ -57,47 +58,47 @@ export function ProjectChatEntry({
     );
   }
   if (!canOperate) return null;
+  const start = async () => {
+    if (!preferred || creating) return;
+    const draft = useComposerDraftStore.getState().getDraftSession(draftId);
+    if (draft?.environmentId !== project.environmentId || draft.projectId !== project.projectId)
+      return;
+    setCreating(true);
+    const threadId = newThreadId();
+    const result = await create({
+      environmentId: project.environmentId,
+      input: {
+        threadId,
+        projectId: project.projectId,
+        title: gt`Project chat`,
+        projectChat: {},
+        modelSelection: preferred,
+        runtimeMode: draft.runtimeMode,
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      },
+    });
+    setCreating(false);
+    if (result._tag !== "Success") return;
+    const ref = scopeThreadRef(project.environmentId, threadId);
+    const store = useComposerDraftStore.getState();
+    const prompt = store.getComposerDraft(draftId)?.prompt;
+    if (prompt) store.setPrompt(ref, prompt);
+    await navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(ref),
+    });
+  };
   return (
-    <>
-      <Button size="sm-touch" variant="outline" onClick={() => setOpen(true)}>
-        <MessagesSquareIcon aria-hidden />
-        <T>Start project chat</T>
-      </Button>
-      {open && (
-        <ProjectChatSettingsDialog
-          project={project}
-          close={() => setOpen(false)}
-          save={async (modelSelection, projectChat) => {
-            const draft = useComposerDraftStore.getState().getDraftSession(draftId);
-            if (
-              draft?.environmentId !== project.environmentId ||
-              draft.projectId !== project.projectId
-            )
-              return false;
-            const threadId = newThreadId();
-            const result = await create({
-              environmentId: project.environmentId,
-              input: {
-                threadId,
-                projectId: project.projectId,
-                title: gt`Project chat`,
-                projectChat,
-                modelSelection,
-                runtimeMode: draft.runtimeMode,
-                interactionMode: "default",
-                branch: null,
-                worktreePath: null,
-              },
-            });
-            if (result._tag !== "Success") return false;
-            await navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(scopeThreadRef(project.environmentId, threadId)),
-            });
-            return true;
-          }}
-        />
-      )}
-    </>
+    <Button
+      size="sm-touch"
+      variant="outline"
+      disabled={!preferred || creating}
+      onClick={() => void start()}
+    >
+      <MessagesSquareIcon aria-hidden />
+      <T>Start project chat</T>
+    </Button>
   );
 }

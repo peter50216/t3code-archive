@@ -85,6 +85,16 @@ const commandTool = {
     SecureRandom.SecureRandom,
   ],
 };
+const ProjectFocusTool = Tool.make("t3_project_focus_set", {
+  ...commandTool,
+  description:
+    "Set this project chat's focus to one sentence (up to 800 characters). An empty string clears it.",
+  parameters: Schema.Struct({ focus: Schema.String }),
+})
+  .annotate(Tool.Title, "Update project focus")
+  .annotate(Tool.Strict, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideProjectChat);
+
 // Its own tool, so a machine with Labs → Thread groups off advertises nothing about groups.
 const ThreadGroupTool = Tool.make("t3_thread_group", {
   ...commandTool,
@@ -402,5 +412,6 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  ProjectFocusTool,
   QuestionTool,
 );

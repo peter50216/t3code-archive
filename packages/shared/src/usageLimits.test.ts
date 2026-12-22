@@ -99,6 +99,26 @@ describe("new thread model fallback", () => {
       now,
     };
     expect(resolveProjectChatModelSelection(input)).toEqual(alternate);
+    const inherited = {
+      ...input,
+      chat: {},
+      settings: {
+        ...input.settings,
+        projectChatPrimaryModel: selection,
+        projectChatFallbackModel: alternate,
+      },
+    };
+    expect(resolveProjectChatModelSelection(inherited)).toEqual(alternate);
+    const changed = {
+      ...inherited,
+      settings: { ...inherited.settings, projectChatPrimaryModel: alternate },
+    };
+    expect(
+      resolveProjectChatModelSelection({ ...changed, now: Date.parse(window.resetsAt) }),
+    ).toEqual(alternate);
+    expect(
+      resolveProjectChatModelSelection({ ...changed, chat, now: Date.parse(window.resetsAt) }),
+    ).toBe(selected);
     expect(
       resolveProjectChatModelSelection({ ...input, providers: input.providers.slice(0, 1) }),
     ).toBe(selected);

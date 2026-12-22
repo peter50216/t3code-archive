@@ -3330,13 +3330,6 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        const { thread } = yield* loadCallerRecords(scope.thread.threadId, []);
-        if (thread.projectChat) {
-          return yield* failure(
-            "invalid_request",
-            "Project chat workers use the configured models on this server. Omit target.",
-          );
-        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3379,38 +3372,33 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const chat = parent.thread.projectChat;
-      const roleModel =
-        (input.role === "review" ? chat?.reviewModel : undefined) ?? chat?.workerModel;
-      const selection = roleModel ?? parent.thread.modelSelection;
+      let requestedTarget = input.target;
       if (
         chat &&
-        !isRetryOfAcceptedDelegation &&
-        ((input.target?.providerInstanceId !== undefined &&
-          input.target.providerInstanceId !== selection.instanceId) ||
-          (input.target?.model !== undefined && input.target.model !== selection.model) ||
-          (input.target?.driverKind !== undefined &&
-            !providers.some(
-              (provider) =>
-                provider.instanceId === selection.instanceId &&
-                provider.driver === input.target?.driverKind,
-            )))
+        requestedTarget?.providerInstanceId === undefined &&
+        requestedTarget?.model === undefined &&
+        requestedTarget?.driverKind === undefined &&
+        requestedTarget?.options === undefined
       ) {
-        return yield* failure(
-          "invalid_request",
-          "This project chat uses the model set for this role. Omit target to use it.",
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
         );
+        const roleModel =
+          input.role === "review"
+            ? (chat.reviewModel ?? settings.projectChatReviewModel)
+            : (chat.workerModel ?? settings.projectChatWorkerModel);
+        if (roleModel) {
+          requestedTarget = {
+            ...requestedTarget,
+            providerInstanceId: roleModel.instanceId,
+            model: roleModel.model,
+            options: roleModel.options ?? [],
+          };
+        }
       }
       const target = yield* resolveTargetRechecking({
         parent,
-        target: !chat
-          ? input.target
-          : roleModel === undefined
-            ? undefined
-            : {
-                providerInstanceId: roleModel.instanceId,
-                model: roleModel.model,
-                options: roleModel.options ?? [],
-              },
+        target: requestedTarget,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,

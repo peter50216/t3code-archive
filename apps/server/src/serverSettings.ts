@@ -312,6 +312,10 @@ export function applyProviderInstanceMutation(
 const NULLABLE_MODEL_SELECTION_KEYS = [
   "defaultModelSelection",
   "fallbackModelSelection",
+  "projectChatPrimaryModel",
+  "projectChatFallbackModel",
+  "projectChatWorkerModel",
+  "projectChatReviewModel",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
   "speechPostProcessingModelSelection",

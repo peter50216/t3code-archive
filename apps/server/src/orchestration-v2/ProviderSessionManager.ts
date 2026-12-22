@@ -896,10 +896,11 @@ export const layerWithOptions = (
             if (Option.getOrElse(backgroundWait, () => false)) {
               capabilities.add("background-wait");
             }
-            const subagent = yield* projectionStore.getThread(threadId).pipe(
-              Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-              Effect.orElseSucceed(() => false),
-            );
+            const thread = yield* projectionStore
+              .getThread(threadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            const subagent = thread?.lineage.relationshipToParent === "subagent";
+            const projectChat = thread?.projectChat != null;
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -925,7 +926,8 @@ export const layerWithOptions = (
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                 // A credential issued while the lineage read failed is replaced once it works.
-                (resolved.thread.subagent === true) === subagent
+                (resolved.thread.subagent === true) === subagent &&
+                (resolved.thread.projectChat === true) === projectChat
               ) {
                 // The credential stays; the user's tools are re-read on
                 // every prepare so a reopened process picks up an edit. Routing reads the
@@ -965,6 +967,7 @@ export const layerWithOptions = (
               browserToolsAvailable,
               capabilities,
               subagent,
+              ...(projectChat ? { projectChat } : {}),
             });
             yield* mcpSessions.set({
               ...credential.config,

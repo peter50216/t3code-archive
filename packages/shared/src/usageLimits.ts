@@ -150,6 +150,42 @@ export function exhaustedUsageWindow(
   }
 }
 
+export function projectChatDefaults(
+  settings: ServerSettings,
+  providers: readonly ServerProvider[],
+  projectId: ProjectId | null,
+) {
+  const available = providers.filter(
+    (p) =>
+      p.enabled &&
+      p.installed &&
+      isProviderAvailable(p) &&
+      p.auth.status !== "unauthenticated" &&
+      resolveProjectProviderInstanceEnabled(settings, projectId, p.instanceId),
+  );
+  const find = (driver: string, pattern: RegExp) =>
+    available
+      .filter((p) => p.driver === driver)
+      .flatMap((p) =>
+        p.models
+          .filter((m) => pattern.test(m.slug))
+          .map(
+            (m) =>
+              [settings.defaultModelSelection, settings.fallbackModelSelection].find(
+                (saved) => saved?.instanceId === p.instanceId && saved.model === m.slug,
+              ) ?? { instanceId: p.instanceId, model: m.slug },
+          ),
+      )
+      .sort((a, b) => b.model.localeCompare(a.model, "en", { numeric: true }))[0];
+  const neon = find("antigravity", /^gemini-\d+(?:\.\d+)?-neon$/i);
+  return {
+    primaryModel: settings.projectChatPrimaryModel ?? neon ?? settings.defaultModelSelection,
+    fallbackModel:
+      settings.projectChatFallbackModel ??
+      (neon ? find("codex", /^gpt-\d+(?:\.\d+)?-astra$/i) : undefined),
+  };
+}
+
 /** The composer can add default options. Only the selected provider and model identify a quota pool. */
 export function resolveProjectChatModelSelection(input: {
   readonly chat: ProjectChatSettings;
@@ -161,18 +197,12 @@ export function resolveProjectChatModelSelection(input: {
   readonly now: number;
 }): ModelSelection {
   const { selected, chat, providers } = input;
-  const primary = chat.primaryModel;
-  const fallback = chat.fallbackModel;
+  const defaults = projectChatDefaults(input.settings, providers, input.projectId);
+  const primary = chat.primaryModel ?? defaults.primaryModel ?? input.current;
+  const fallback = chat.fallbackModel ?? defaults.fallbackModel;
   const matches = (model: ModelSelection) =>
     model.instanceId === selected.instanceId && model.model === selected.model;
-  if (
-    !primary ||
-    !fallback ||
-    !matches(input.current) ||
-    (!matches(primary) && !matches(fallback))
-  ) {
-    return selected;
-  }
+  if (!matches(input.current)) return selected;
   const eligible = (model: ModelSelection) =>
     providers.some(
       (p) =>
@@ -187,14 +217,17 @@ export function resolveProjectChatModelSelection(input: {
   if (!eligible(primary)) return selected;
   const resolution = resolveNewThreadModelSelection({
     defaultSelection: primary,
-    fallbackSelection: eligible(fallback) ? fallback : null,
+    fallbackSelection: fallback && eligible(fallback) ? fallback : null,
     settings: input.settings,
     projectId: input.projectId,
     providers,
     now: input.now,
   });
   const choice = resolution.selection;
-  return choice && !matches(choice) ? choice : selected;
+  return choice &&
+    (!matches(choice) || (chat.primaryModel === undefined && choice.options !== undefined))
+    ? choice
+    : selected;
 }
 
 export function resolveNewThreadModelSelection(input: {

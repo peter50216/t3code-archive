@@ -1,4 +1,4 @@
-import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
+import { graphemePrefix, graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
 
 import {
   type CommandId,
@@ -421,6 +421,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               : unavailable(),
           ),
         );
+    }),
+  ),
+  t3_project_focus_set: McpToolAccess.actsAsCaller(({ focus }) =>
+    Effect.gen(function* () {
+      const { threads, projection, scope } = yield* readThread();
+      const { projectChat, id } = projection.thread;
+      if (!projectChat || scope.thread?.subagent) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Only a project chat coordinator can update its focus.",
+        });
+      }
+      const text = graphemePrefix(focus.trim(), 800).trimEnd();
+      const result = yield* threads
+        .dispatch({
+          type: "thread.metadata.update",
+          threadId: id,
+          commandId: yield* newCommandId(),
+          projectChat: { ...projectChat, focus: text || undefined },
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return { sequence: result.sequence };
     }),
   ),
   t3_question: McpToolAccess.actsAsCaller(handleQuestion),

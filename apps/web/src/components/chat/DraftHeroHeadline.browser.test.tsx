@@ -1,6 +1,6 @@
 import "~/index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import * as DateTime from "effect/DateTime";
 import {
   NodeId,
@@ -219,6 +219,15 @@ it("opens the project chat without a turn and pins an existing conversation with
     .element(page.getByRole("button", { name: /Venues.*Room B is available/ }))
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
+  await page.getByRole("button", { name: "Project chat settings" }).click();
+  const settings = page.getByRole("dialog");
+  await expect
+    .element(settings.getByLabelText("Worker", { exact: true }))
+    .toHaveTextContent("Use global default (gpt-5.4)");
+  await expect
+    .element(settings.getByRole("button", { name: "Project chat defaults" }))
+    .toBeVisible();
+  await settings.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("searchbox", { name: "Search threads" }).fill("research");
   await page.getByRole("button", { name: "Pin to project chat" }).last().click();
   await vi.waitFor(() => {
@@ -241,7 +250,7 @@ it("opens the project chat without a turn and pins an existing conversation with
   expect(store.getComposerDraft(draftId)?.prompt).toBe("A separate draft");
 });
 
-it("configures a project chat without dispatching a message", async () => {
+it("starts a project chat in one click and preserves the unsent prompt", async () => {
   const primaryModel = {
     instanceId: "antigravity",
     model: "gemini-4-neon",
@@ -274,32 +283,24 @@ it("configures a project chat without dispatching a message", async () => {
   useComposerDraftStore
     .getState()
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  useComposerDraftStore.getState().setPrompt(draftId, "Choose a venue");
   const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   await page.getByRole("button", { name: "Start project chat", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("textbox").fill("Choose a venue");
-  const swap = dialog.getByRole("button", { name: "Swap models" });
-  await swap.click();
-  await expect
-    .element(dialog.getByLabelText("Project chat", { exact: true }))
-    .toHaveTextContent(fallbackModel.model);
-  await swap.click();
-  await dialog.getByRole("button", { name: "Start project chat", exact: true }).click();
   await vi.waitFor(() => {
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({
-        type: "thread.create",
-        projectId: PROJECT_ID,
-        modelSelection: primaryModel,
-        projectChat: expect.objectContaining({
-          focus: "Choose a venue",
-          primaryModel,
-          fallbackModel,
-        }),
-      }),
-    );
+    const command = dispatchedCommands().find((cmd) => cmd.type === "thread.create");
+    expect(command).toMatchObject({
+      projectId: PROJECT_ID,
+      modelSelection: primaryModel,
+      projectChat: {},
+    });
+    expect(command?.projectChat).toEqual({});
+    expect(
+      useComposerDraftStore
+        .getState()
+        .getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, command!.threadId))?.prompt,
+    ).toBe("Choose a venue");
   });
   expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
 });

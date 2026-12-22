@@ -22,6 +22,7 @@ import {
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+import { ProjectChatModelField, projectChatModelChoices } from "../chat/ProjectChatSettingsDialog";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
@@ -279,6 +280,49 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   );
 
+  const chatModels = projectChatModelChoices(providers, settings, null);
+  const mixedChatModels = useScopedSettingsMixed([
+    "projectChatPrimaryModel",
+    "projectChatFallbackModel",
+    "projectChatWorkerModel",
+    "projectChatReviewModel",
+  ]);
+  const chatRow =
+    !isProjectScope && representative?.serverConfig?.environment.capabilities.projectChat ? (
+      <SettingsRow
+        serverScoped
+        settingKeys={[
+          "projectChatPrimaryModel",
+          "projectChatFallbackModel",
+          "projectChatWorkerModel",
+          "projectChatReviewModel",
+        ]}
+        mixed={mixedChatModels}
+        {...searchableSetting("project-chat-models")}
+        description={gt`These models apply to project chats on this server unless a project overrides them.`}
+        control={
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            {(
+              [
+                ["projectChatPrimaryModel", gt`Project chat`, gt`Automatic`],
+                ["projectChatFallbackModel", gt`When the quota runs out`, gt`Automatic`],
+                ["projectChatWorkerModel", gt`Worker`, gt`Same as project chat`],
+                ["projectChatReviewModel", gt`Review`, gt`Same as project chat`],
+              ] as const
+            ).map(([key, label, inherit]) => (
+              <ProjectChatModelField
+                key={key}
+                label={label}
+                inherit={inherit}
+                models={chatModels}
+                value={settings[key] ?? undefined}
+                onChange={(value) => updateSettings({ [key]: value ?? null })}
+              />
+            ))}
+          </div>
+        }
+      />
+    ) : null;
   const fallbackRow = !isProjectScope ? (
     <SettingsRow
       serverScoped
@@ -369,12 +413,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          {chatRow}
           {workspaceRow}
         </>
       ) : category === "general" ? (
         <>
           {modelRow}
           {fallbackRow}
+          {chatRow}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}

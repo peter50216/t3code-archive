@@ -104,9 +104,15 @@ The command opens the database read-only. The JSON contains local identifiers an
 
 ## 5. Try a project chat
 
-Open a new draft in a project and select **Start project chat**. Leave an existing draft in place if you need it later.
-Choose the main model, optional fallback, and models for work and review. The order applies only to this chat.
-The web client checks reported quota before a send. It does not retry a failed turn on another model.
+Open a new draft in a project and select **Start project chat**.
+The chat copies your draft text into the composer. Send it when you are ready.
+The coordinator updates the project focus as your goal becomes clear or changes.
+You can edit or clear the focus in the chat settings.
+
+In **Settings > Threads > Project chat defaults**, choose the coordinator, fallback, worker and review models for this server.
+Use the chat settings to override individual models or restore their global defaults.
+The coordinator can select another model or a linked machine for a task.
+The chat checks reported quota before a send. It does not retry a failed turn on another model.
 
 Use the sidebar shortcut to return. Pin a recent thread to share an excerpt from its latest reply.
 The chat reads pinned excerpts when you send a message. Check what you pin if you use different providers.

@@ -2972,8 +2972,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const layerTest = layerIsolatedMcpEnvironment({
         name: "mcp-project-chat",
         adapters: [makeStubAdapter(codexInstanceId, driver)],
-        settings: { providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } } },
-        providers: [providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" })],
+        settings: {
+          projectChatWorkerModel: reviewModel,
+          providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
+        },
+        providers: [
+          {
+            ...providerSnapshot({ instanceId: codexInstanceId, driver }),
+            models: ["gpt-5.4", "gpt-5.3"].map((slug) => ({
+              slug,
+              name: slug,
+              isCustom: false,
+              capabilities: null,
+            })),
+          },
+        ],
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
             ...real,
@@ -3013,13 +3026,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           dispatchMode: { type: "start_immediately" },
         });
         const request = { task: "Review the guide.", role: "review", mode: "async" } as const;
-        const rejected = yield* service
-          .delegateTask(scope, {
-            ...request,
-            target: { model: "another-model" },
-          })
-          .pipe(Effect.flip);
-        assert.equal(rejected.code, "invalid_request");
+        const worker = yield* service.delegateTask(scope, { task: "Write the guide." });
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(worker.childThreadId!)).thread.modelSelection,
+          reviewModel,
+        );
+        const explicit = yield* service.delegateTask(scope, {
+          ...request,
+          target: { model: "gpt-5.3", options: [] },
+        });
+        const overridden = yield* orchestrator.getThreadProjection(explicit.childThreadId!);
+        assert.equal(overridden.thread.modelSelection.model, "gpt-5.3");
+        assert.deepEqual(overridden.thread.modelSelection.options ?? [], []);
         const delegated = yield* service.delegateTask(scope, request);
         assert.isUndefined(delegated.next);
         const childId = delegated.childThreadId!;
@@ -3497,6 +3515,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             commandId: CommandId.make("parent:create"),
             threadId: parentThreadId,
             projectId,
+            ...(placement === "remote" ? { projectChat: {} } : {}),
             title: "MCP parent",
             modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4", options },
             runtimeMode: "full-access",

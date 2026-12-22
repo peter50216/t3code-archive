@@ -229,6 +229,45 @@ const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
     Layer.provide(layerCoreSupport(options)),
   );
 
+it.effect("the coordinator updates and clears only its own project focus", () => {
+  const chat = { pinnedThreadIds: [ThreadId.make("pinned")] };
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const setFocus = (focus: string) =>
+      server
+        .callTool({
+          name: "t3_project_focus_set",
+          arguments: { focus },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, projectChat: true },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    expect((yield* setFocus("  " + "a".repeat(900))).isError).toBe(false);
+    expect((yield* threads.getThreadShell(threadId))?.projectChat).toEqual({
+      ...chat,
+      focus: "a".repeat(800),
+    });
+    expect((yield* setFocus("  ")).isError).toBe(false);
+    expect((yield* threads.getThreadShell(threadId))?.projectChat).toEqual(chat);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(
+          layerCoreSupport({
+            seedThreads: [{ ...McpToolAccessTestkit.liveThreadShell(threadId), projectChat: chat }],
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

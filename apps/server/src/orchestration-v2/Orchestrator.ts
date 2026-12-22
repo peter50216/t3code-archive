@@ -1,3 +1,5 @@
+import { resolveProjectChatModelSelection } from "@t3tools/shared/usageLimits";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { projectChatHandoff } from "./projectChat.ts";
 import { graphemePrefix, graphemeSegmenter } from "@t3tools/shared/graphemes";
 
@@ -2006,6 +2008,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
   const resolveCheckpointCwd = (thread: OrchestrationV2AppThread, modelSelection: ModelSelection) =>
@@ -9209,9 +9212,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    const projectHandoff =
-      projection.thread.projectChat &&
-      !command.freshContext &&
+    const chat = projection.thread.projectChat;
+    const projectTurn =
+      chat &&
       command.createdBy === "user" &&
       command.scheduledTaskId === undefined &&
       command.manualContinuationOfRunId === undefined &&
@@ -9220,7 +9223,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.notification === undefined &&
       !command.text.trimStart().startsWith("/") &&
       dispatchMode.type === "start_immediately" &&
-      !hasLiveRun(projection)
+      !hasLiveRun(projection);
+    if (projectTurn && Option.isSome(providerRegistry)) {
+      modelSelection = resolveProjectChatModelSelection({
+        chat,
+        current: projection.thread.modelSelection,
+        selected: modelSelection,
+        settings: yield* serverSettings.getSettings.pipe(Effect.orDie),
+        providers: yield* providerRegistry.value.getProviders,
+        projectId: projection.thread.projectId,
+        now: DateTime.toEpochMillis(yield* DateTime.now),
+      });
+    }
+    const projectHandoff =
+      projectTurn && !command.freshContext
         ? projectChatHandoff(projection, modelSelection, yield* DateTime.now)
         : undefined;
     const freshContext = command.freshContext === true || projectHandoff !== undefined;

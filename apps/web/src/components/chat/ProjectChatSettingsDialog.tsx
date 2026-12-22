@@ -1,7 +1,16 @@
+import { useNavigate } from "@tanstack/react-router";
+import { projectChatDefaults } from "@t3tools/shared/usageLimits";
 import { useState } from "react";
 import { T, useGT } from "gt-react";
 import { ArrowDownUpIcon } from "lucide-react";
-import type { ModelSelection, ProjectChatSettings, ScopedProjectRef } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProjectChatSettings,
+  ScopedProjectRef,
+  ServerProvider,
+  ServerSettings,
+  ProjectId,
+} from "@t3tools/contracts";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import {
   providerInstanceEntriesFor,
@@ -21,10 +30,12 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 
-function useModelChoices(project: ScopedProjectRef) {
-  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(project.environmentId) ?? [];
-  const settings = useEnvironmentSettings(project.environmentId);
-  const models = providerInstanceEntriesFor(providers, settings, project.projectId)
+export function projectChatModelChoices(
+  providers: readonly ServerProvider[],
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+) {
+  return providerInstanceEntriesFor(providers, settings, projectId)
     .filter((entry) => entry.enabled && entry.installed && entry.isAvailable)
     .flatMap((entry) =>
       entry.models.map((model) => ({
@@ -34,7 +45,6 @@ function useModelChoices(project: ScopedProjectRef) {
         key: JSON.stringify([entry.instanceId, model.slug]),
         name: model.name,
         provider: entry.displayName,
-        driver: entry.driverKind,
         effort: model.capabilities?.optionDescriptors?.find(
           (option) =>
             option.type === "select" &&
@@ -43,40 +53,32 @@ function useModelChoices(project: ScopedProjectRef) {
         ),
       })),
     );
-  const defaultModel = resolveProjectDefaultProviderModelSelection(
+}
+
+export function useProjectChatDefaults(project: ScopedProjectRef) {
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(project.environmentId) ?? [];
+  const settings = useEnvironmentSettings(project.environmentId);
+  const defaults = projectChatDefaults(settings, providers, project.projectId);
+  return {
     providers,
     settings,
-    project.projectId,
-  );
-  const neon = models.find(
-    ({ selection, driver }) =>
-      driver === "antigravity" && /^gemini-\d+(?:\.\d+)?-neon$/i.test(selection.model),
-  );
-  const astra = models
-    .filter(
-      ({ selection, driver }) =>
-        driver === "codex" && /^gpt-\d+(?:\.\d+)?-astra$/i.test(selection.model),
-    )
-    .toSorted((a, b) =>
-      b.selection.model.localeCompare(a.selection.model, "en", { numeric: true }),
-    )[0];
-  return {
-    models,
-    preferred: neon?.selection ?? defaultModel ?? models[0]?.selection,
-    backup: neon ? astra?.selection : undefined,
+    preferred:
+      defaults.primaryModel ??
+      resolveProjectDefaultProviderModelSelection(providers, settings, project.projectId),
+    backup: defaults.fallbackModel,
   };
 }
 
-function ModelField({
+export function ProjectChatModelField({
   models,
   label,
   inherit,
   value,
   onChange,
 }: {
-  models: ReturnType<typeof useModelChoices>["models"];
+  models: ReturnType<typeof projectChatModelChoices>;
   label: string;
-  inherit?: string;
+  inherit: string;
   value: ModelSelection | undefined;
   onChange: (value: ModelSelection | undefined) => void;
 }) {
@@ -93,18 +95,16 @@ function ModelField({
         <Select
           value={selected?.key ?? (value ? "missing" : "")}
           onValueChange={(key) => {
-            if (key === "" && inherit) onChange(undefined);
+            if (key === "") onChange(undefined);
             const next = models.find((m) => m.key === key);
             if (next) onChange(next.selection);
           }}
         >
           <SelectTrigger aria-label={label} size="sm">
-            <SelectValue>
-              {selected?.name ?? value?.model ?? inherit ?? gt`Choose model`}
-            </SelectValue>
+            <SelectValue>{selected?.name ?? value?.model ?? inherit}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="start" alignItemWithTrigger={false}>
-            {inherit && <SelectItem value="">{inherit}</SelectItem>}
+            <SelectItem value="">{inherit}</SelectItem>
             {models.map((m) => (
               <SelectItem key={m.key} value={m.key} label={m.name}>
                 {m.name} <span className="text-muted-foreground">{m.provider}</span>
@@ -149,7 +149,7 @@ export function ProjectChatSettingsDialog({
   save,
 }: {
   project: ScopedProjectRef;
-  current?: {
+  current: {
     selection: ModelSelection;
     settings: ProjectChatSettings;
     detach: () => Promise<boolean>;
@@ -158,30 +158,31 @@ export function ProjectChatSettingsDialog({
   save: (selection: ModelSelection, settings: ProjectChatSettings) => Promise<boolean>;
 }) {
   const gt = useGT();
-  const { models, preferred, backup } = useModelChoices(project);
-  const [primary, setPrimary] = useState<ModelSelection | undefined>(
-    current?.selection ?? preferred,
-  );
-  const [fallback, setFallback] = useState<ModelSelection | undefined>(
-    current ? current.settings.fallbackModel : backup,
-  );
-  const [worker, setWorker] = useState(current?.settings.workerModel);
-  const [review, setReview] = useState(current?.settings.reviewModel);
-  const [focus, setFocus] = useState(current?.settings.focus ?? "");
+  const navigate = useNavigate();
+  const { providers, settings, preferred, backup } = useProjectChatDefaults(project);
+  const models = projectChatModelChoices(providers, settings, project.projectId);
+  const [primary, setPrimary] = useState(current.settings.primaryModel);
+  const [fallback, setFallback] = useState(current.settings.fallbackModel);
+  const [worker, setWorker] = useState(current.settings.workerModel);
+  const [review, setReview] = useState(current.settings.reviewModel);
+  const coordinator = primary ?? preferred ?? current.selection;
+  const inherit = (model?: ModelSelection) =>
+    model ? gt`Use global default (${{ model: model.model }})` : gt`Use global default`;
+  const [focus, setFocus] = useState(current.settings.focus ?? "");
   const [saving, setSaving] = useState(false);
   const [confirmDetach, setConfirmDetach] = useState(false);
   const detach = async () => {
-    if (!current || saving) return;
+    if (saving) return;
     setSaving(true);
     if (await current.detach()) close();
     setSaving(false);
   };
   const submit = async () => {
-    if (!primary || saving) return;
+    if (saving) return;
     setSaving(true);
-    const ok = await save(primary, {
-      primaryModel: primary,
-      ...(current?.settings.pinnedThreadIds
+    const ok = await save(coordinator, {
+      ...(primary ? { primaryModel: primary } : {}),
+      ...(current.settings.pinnedThreadIds
         ? { pinnedThreadIds: current.settings.pinnedThreadIds }
         : {}),
       ...(focus.trim() ? { focus: focus.trim() } : {}),
@@ -226,9 +227,7 @@ export function ProjectChatSettingsDialog({
       ) : (
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>
-              {current ? gt`Project chat settings` : gt`Start project chat`}
-            </DialogTitle>
+            <DialogTitle>{gt`Project chat settings`}</DialogTitle>
             <DialogDescription>
               <T>
                 Talk here and send work to other threads. Results appear without starting another
@@ -250,17 +249,18 @@ export function ProjectChatSettingsDialog({
                 />
               </label>
               <div className="space-y-3">
-                <ModelField
+                <ProjectChatModelField
                   models={models}
                   label={gt`Project chat`}
+                  inherit={inherit(preferred ?? current.selection)}
                   value={primary}
                   onChange={setPrimary}
                 />
                 <div className="flex items-end justify-between gap-2">
-                  <ModelField
+                  <ProjectChatModelField
                     models={models}
                     label={gt`When the quota runs out`}
-                    inherit={gt`No fallback`}
+                    inherit={inherit(backup)}
                     value={fallback}
                     onChange={setFallback}
                   />
@@ -279,17 +279,17 @@ export function ProjectChatSettingsDialog({
                     </Button>
                   )}
                 </div>
-                <ModelField
+                <ProjectChatModelField
                   models={models}
                   label={gt`Worker`}
-                  inherit={gt`Same as project chat`}
+                  inherit={inherit(settings.projectChatWorkerModel ?? coordinator)}
                   value={worker}
                   onChange={setWorker}
                 />
-                <ModelField
+                <ProjectChatModelField
                   models={models}
                   label={gt`Review`}
-                  inherit={gt`Same as worker`}
+                  inherit={inherit(settings.projectChatReviewModel ?? coordinator)}
                   value={review}
                   onChange={setReview}
                 />
@@ -301,23 +301,34 @@ export function ProjectChatSettingsDialog({
                 </T>
               </p>
             </div>
-            {current && (
-              <div className="mt-4 border-t pt-3">
-                <Button
-                  size="sm-touch"
-                  variant="ghost-muted"
-                  disabled={saving}
-                  onClick={() => setConfirmDetach(true)}
-                >
-                  <T>Use as a regular thread</T>
-                </Button>
-              </div>
-            )}
+            <div className="mt-4 flex flex-wrap gap-2 border-t pt-3">
+              <Button
+                size="sm-touch"
+                variant="outline"
+                disabled={saving}
+                onClick={() => {
+                  close();
+                  void navigate({
+                    to: "/settings/threads",
+                    search: { machine: project.environmentId },
+                    hash: "project-chat-models",
+                  });
+                }}
+              >{gt`Project chat defaults`}</Button>
+              <Button
+                size="sm-touch"
+                variant="ghost-muted"
+                disabled={saving}
+                onClick={() => setConfirmDetach(true)}
+              >
+                <T>Use as a regular thread</T>
+              </Button>
+            </div>
           </DialogPanel>
           <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:justify-end max-sm:mb-[env(safe-area-inset-bottom)]">
             <Button variant="outline" disabled={saving} onClick={close}>{gt`Cancel`}</Button>
-            <Button disabled={!primary || saving} onClick={() => void submit()}>
-              {current ? gt`Save` : gt`Start project chat`}
+            <Button disabled={saving} onClick={() => void submit()}>
+              {gt`Save`}
             </Button>
           </DialogFooter>
         </DialogPopup>
