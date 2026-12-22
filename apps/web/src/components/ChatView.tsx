@@ -4281,6 +4281,7 @@ export default function ChatView(props: ChatViewProps) {
           projection={serverProjection}
           tasks={projectedSubagents}
           childShells={childSubagentShells}
+          childShellsComplete={subagentChildShellsComplete}
           sheet={shouldUsePlanSidebarSheet || rightPanelOpen}
           canOperate={canOperateThread}
         >

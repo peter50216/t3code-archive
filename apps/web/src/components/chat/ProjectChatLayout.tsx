@@ -17,12 +17,13 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { Input } from "../ui/input";
 import {
   CheckCircle2Icon,
+  CheckIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CircleDotIcon,
   ListChecksIcon,
   MessageCircleQuestionIcon,
-  PanelRightIcon,
+  Undo2Icon,
   PinIcon,
   PinOffIcon,
   Settings2Icon,
@@ -49,6 +50,7 @@ interface Props {
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns" | "attempts"> | null;
   tasks: ReadonlyArray<OrchestrationV2Subagent>;
   childShells: ReadonlyArray<OrchestrationV2ThreadShell>;
+  childShellsComplete: boolean;
   sheet: boolean;
   canOperate: boolean;
   children: ReactNode;
@@ -83,15 +85,26 @@ function taskTime(task: OrchestrationV2Subagent) {
   return DateTime.toEpochMillis(task.startedAt ?? task.updatedAt);
 }
 
+function workBucket(task: OrchestrationV2Subagent) {
+  if (task.status === "completed") return "completed";
+  if (task.status === "failed" || task.status === "interrupted" || task.status === "cancelled")
+    return "stopped";
+  return "active";
+}
+
+const indicators = {
+  active: { Icon: CircleDotIcon, color: "text-primary" },
+  completed: { Icon: CheckCircle2Icon, color: "text-success" },
+  stopped: { Icon: CircleAlertIcon, color: "text-destructive" },
+};
+
 function WorkStatus({ task }: { task: OrchestrationV2Subagent }) {
   const gt = useGT();
-  if (task.status === "completed")
-    return <CheckCircle2Icon aria-label={gt`Completed`} className="size-4 shrink-0 text-success" />;
-  if (task.status === "failed" || task.status === "interrupted" || task.status === "cancelled")
-    return (
-      <CircleAlertIcon aria-label={gt`Stopped`} className="size-4 shrink-0 text-destructive" />
-    );
-  return <CircleDotIcon aria-label={gt`In progress`} className="size-4 shrink-0 text-primary" />;
+  const bucket = workBucket(task);
+  const { Icon, color } = indicators[bucket];
+  const label =
+    bucket === "completed" ? gt`Completed` : bucket === "stopped" ? gt`Stopped` : gt`In progress`;
+  return <Icon aria-label={label} className={cn("size-4 shrink-0", color)} />;
 }
 
 function ProjectChat({
@@ -99,6 +112,7 @@ function ProjectChat({
   projection,
   tasks,
   childShells,
+  childShellsComplete,
   settings,
   sheet,
   canOperate,
@@ -110,6 +124,9 @@ function ProjectChat({
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showSettled, setShowSettled] = useState(false);
+  const settle = useOrchestrationCommand(threadEnvironment.settle);
+  const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
   const [search, setSearch] = useState("");
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const sources = useOpenQuestionSources().filter(
@@ -134,9 +151,37 @@ function ProjectChat({
     if (!last || taskTime(task) >= taskTime(last)) byChild.set(task.childThreadId, task);
   }
   const pins = (settings.pinnedThreadIds ?? []).filter((id) => !byChild.has(id));
-  const work = [...byChild].toSorted(
+  const shells = new Map(childShells.map((child) => [child.id, child]));
+  const work: [ThreadId, OrchestrationV2Subagent][] = [];
+  const settled: typeof work = [];
+  const finished: ThreadId[] = [];
+  const counts = { active: 0, completed: 0, stopped: 0 };
+  for (const [id, task] of [...byChild].toSorted(
     ([, a], [, b]) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
-  );
+  )) {
+    const shell = shells.get(id);
+    const bucket = workBucket(task);
+    // Archived children can disappear from the family. A new task can precede its shell.
+    if (shell?.archivedAt || (!shell && childShellsComplete && bucket !== "active")) continue;
+    if (shell?.settledAt) {
+      settled.push([id, task]);
+      continue;
+    }
+    work.push([id, task]);
+    counts[bucket]++;
+    if (bucket !== "active" && shell) finished.push(id);
+  }
+  const badges = [
+    { ...indicators.active, count: counts.active, label: gt`In progress` },
+    { ...indicators.completed, count: counts.completed, label: gt`Completed` },
+    { ...indicators.stopped, count: counts.stopped, label: gt`Stopped` },
+  ].filter(({ count }) => count > 0);
+  const progressLabel = [
+    gt`Progress`,
+    ...badges.map(({ label, count }) => `${label} ${count}`),
+  ].join(", ");
+  const settleWorker = (threadId: ThreadId) =>
+    settle({ environmentId: thread.environmentId, input: { threadId } });
   const recent = useDestinationThreadShells(open || pins.length > 0)
     .filter(
       (item) =>
@@ -172,9 +217,12 @@ function ProjectChat({
       (!lastRun || DateTime.isGreaterThan(task.completedAt, lastRun.requestedAt)),
   );
   const lastResult = results[0];
-  const workToShow = work
-    .filter(([, task], index) => index < 8 || !task.completedAt || showHistory)
-    .toSorted(([a], [b]) => Number(b === focused) - Number(a === focused));
+  const visible = work.filter(
+    ([id, task], index) => index < 8 || workBucket(task) === "active" || id === focused,
+  );
+  const workToShow = (showHistory ? work : visible).toSorted(
+    ([a], [b]) => Number(b === focused) - Number(a === focused),
+  );
   const write = async (
     projectChat: ProjectChatSettings | null,
     selected?: EnvironmentThreadShell["modelSelection"],
@@ -262,6 +310,81 @@ function ProjectChat({
   };
   const taskTitle = (task: OrchestrationV2Subagent) =>
     task.title || task.prompt.split("\n")[0] || gt`Worker`;
+  const workerCard = ([id, task]: [ThreadId, OrchestrationV2Subagent]) => {
+    const shell = shells.get(id);
+    const isSettled = !!shell?.settledAt;
+    const action = isSettled ? gt`Un-settle thread` : gt`Settle thread`;
+    const detail = task.result || task.progress;
+    const request = attention(id);
+    return (
+      <article
+        key={id}
+        ref={id === focused ? revealProjectItem : undefined}
+        className={cn(
+          "space-y-1.5 rounded-lg border bg-background p-2.5",
+          id === focused && "border-primary/50",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <WorkStatus task={task} />
+          {link(id, taskTitle(task))}
+          {canOperate && shell && (isSettled || workBucket(task) !== "active") && (
+            <Button
+              variant="ghost-muted"
+              size={sheet ? "icon" : "icon-xs"}
+              aria-label={action}
+              title={action}
+              onClick={() => {
+                if (isSettled) {
+                  if (settled.length === 1) setShowSettled(false);
+                  setFocused(id);
+                  void unsettle({
+                    environmentId: thread.environmentId,
+                    input: { threadId: id, reason: "user" },
+                  });
+                } else void settleWorker(id);
+              }}
+            >
+              {isSettled ? <Undo2Icon /> : <CheckIcon />}
+            </Button>
+          )}
+        </div>
+        <div className="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
+          {request ? (
+            <Link
+              to="/dashboard"
+              className="shrink-0 font-medium text-primary hover:underline max-sm:py-2 max-sm:text-sm"
+            >
+              {request}
+            </Link>
+          ) : (
+            <span>{state(task)}</span>
+          )}
+          {!task.projectWorkUsage && task.model && (
+            <span className="truncate"> · {task.model}</span>
+          )}
+        </div>
+        {detail && (
+          <details className="group/result text-xs leading-relaxed text-muted-foreground">
+            <summary className="cursor-pointer list-none">
+              <span className="line-clamp-3 wrap-anywhere group-open/result:hidden" dir="auto">
+                {detail.slice(0, 280)}
+              </span>
+              <span className="hidden group-open/result:inline">{gt`Show less`}</span>
+            </summary>
+            <p className="mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
+              {detail.slice(0, 2000)}
+            </p>
+          </details>
+        )}
+        <ProjectChatUsage
+          usage={task.projectWorkUsage?.usage}
+          prepared={task.projectWorkUsage?.prepared}
+          model={task.executedModel ?? task.model ?? ""}
+        />
+      </article>
+    );
+  };
   const panel = (
     <div className="flex h-full min-h-0 min-w-0 flex-col max-sm:pb-safe">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 sm:h-11 sm:gap-1">
@@ -327,70 +450,30 @@ function ProjectChat({
           />
         </section>
         <section className="space-y-2">
-          <h3 className="text-xs font-medium text-muted-foreground">
-            <T>Delegated tasks</T>
-          </h3>
-          {!work.length && (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <h3 className="text-xs font-medium text-muted-foreground">
+              <T>Delegated tasks</T>
+            </h3>
+            {canOperate && finished.length > 0 && (
+              <Button
+                size="sm-touch"
+                variant="ghost-muted"
+                onClick={() => {
+                  for (const id of finished) void settleWorker(id);
+                }}
+              >
+                <CheckIcon />
+                <T>Settle finished</T>
+              </Button>
+            )}
+          </div>
+          {!work.length && !settled.length && (
             <p className="text-sm leading-relaxed text-muted-foreground">
               <T>Ask for work in the chat. Track it here.</T>
             </p>
           )}
-          {workToShow.map(([id, task]) => {
-            const detail = task.result || task.progress;
-            const request = attention(id);
-            return (
-              <article
-                key={id}
-                ref={id === focused ? revealProjectItem : undefined}
-                className={cn(
-                  "space-y-1.5 rounded-lg border bg-background p-2.5",
-                  id === focused && "border-primary/50",
-                )}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <WorkStatus task={task} />
-                  {link(id, taskTitle(task))}
-                </div>
-                <div className="flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground">
-                  {request ? (
-                    <Link
-                      to="/dashboard"
-                      className="shrink-0 font-medium text-primary hover:underline max-sm:py-2 max-sm:text-sm"
-                    >
-                      {request}
-                    </Link>
-                  ) : (
-                    <span>{state(task)}</span>
-                  )}
-                  {!task.projectWorkUsage && task.model && (
-                    <span className="truncate"> · {task.model}</span>
-                  )}
-                </div>
-                {detail && (
-                  <details className="group/result text-xs leading-relaxed text-muted-foreground">
-                    <summary className="cursor-pointer list-none">
-                      <span
-                        className="line-clamp-3 wrap-anywhere group-open/result:hidden"
-                        dir="auto"
-                      >
-                        {detail.slice(0, 280)}
-                      </span>
-                      <span className="hidden group-open/result:inline">{gt`Show less`}</span>
-                    </summary>
-                    <p className="mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
-                      {detail.slice(0, 2000)}
-                    </p>
-                  </details>
-                )}
-                <ProjectChatUsage
-                  usage={task.projectWorkUsage?.usage}
-                  prepared={task.projectWorkUsage?.prepared}
-                  model={task.executedModel ?? task.model ?? ""}
-                />
-              </article>
-            );
-          })}
-          {work.length > 8 && (
+          {workToShow.map(workerCard)}
+          {visible.length < work.length && (
             <Button
               variant="ghost-muted"
               size="sm-touch"
@@ -398,6 +481,20 @@ function ProjectChat({
             >
               {showHistory ? gt`Show less` : gt`Show more`}
             </Button>
+          )}
+          {settled.length > 0 && (
+            <>
+              <Button
+                size="sm-touch"
+                variant="ghost-muted"
+                aria-expanded={showSettled}
+                onClick={() => setShowSettled(!showSettled)}
+              >
+                <ChevronRightIcon className={showSettled ? "rotate-90" : undefined} />
+                {gt`Settled (${{ count: settled.length }})`}
+              </Button>
+              {showSettled && settled.map(workerCard)}
+            </>
           )}
         </section>
         {(recent.length > 0 || pins.length > 0) && (
@@ -456,10 +553,20 @@ function ProjectChat({
             {(sheet || !open || pins.length > 0) && (
               <div className="flex min-w-0 items-center gap-1.5">
                 {(sheet || !open) && (
-                  <Button size="sm" variant="ghost-muted" onClick={() => setOpen(!open)}>
-                    <PanelRightIcon />
+                  <Button
+                    size="sm"
+                    variant="ghost-muted"
+                    aria-label={progressLabel}
+                    title={progressLabel}
+                    onClick={() => setOpen(!open)}
+                  >
                     <T>Progress</T>
-                    {work.length > 0 && <span>{work.length}</span>}
+                    {badges.map(({ Icon, color, count }) => (
+                      <span key={color} className="inline-flex items-center gap-0.5 tabular-nums">
+                        <Icon className={cn("size-3.5", color)} />
+                        {count}
+                      </span>
+                    ))}
                   </Button>
                 )}
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
@@ -486,7 +593,9 @@ function ProjectChat({
                 {(sheet || !open) && waiting.length + questionCount > 0 && (
                   <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
                     <MessageCircleQuestionIcon />
-                    <T>Questions</T>
+                    <span className="max-sm:sr-only">
+                      <T>Questions</T>
+                    </span>
                     {waiting.length + questionCount}
                   </Button>
                 )}

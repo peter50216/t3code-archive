@@ -56,6 +56,7 @@ export function projectStatuses(
       const id = key(row);
       const workers = children.get(id);
       if (workers) family.push(...workers);
+      if (row !== chat && row.settledAt) continue;
       const ownVisit = resolveThreadLastVisitedAt(row.lastVisitedAt, visits[id]);
       const lastVisitedAt = seen && (!ownVisit || seen > ownVisit) ? seen : ownVisit;
       const result = { latestRun: row.latestRun, source: row.source, lastVisitedAt };

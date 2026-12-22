@@ -185,6 +185,22 @@ it("opens the project chat without a turn and pins an existing conversation with
       progress,
       {
         ...progress,
+        id: NodeId.make("archived-work"),
+        childThreadId: ThreadId.make("archived"),
+        title: "Archived",
+        status: "completed" as const,
+        completedAt: run.requestedAt,
+      },
+      {
+        ...progress,
+        id: NodeId.make("failed-work"),
+        childThreadId: ThreadId.make("travel"),
+        title: "Travel",
+        status: "failed" as const,
+        completedAt: run.requestedAt,
+      },
+      {
+        ...progress,
         id: NodeId.make("date-work"),
         childThreadId: ThreadId.make("dates"),
         title: "Dates",
@@ -196,7 +212,13 @@ it("opens the project chat without a turn and pins an existing conversation with
     ],
   };
   const other = Array.from({ length: 9 }, (_, index) => threadWithHistory(`Unrelated ${index}`, 1));
-  using _environment = installFakeEnvironment([...other, source, chat], { acceptCommands: true });
+  const workers = ["venues", "dates", "travel"].map((id) => ({
+    ...threadWithHistory(id, 1),
+    providerSubagentOf: chat.id,
+  }));
+  using _environment = installFakeEnvironment([...other, source, chat, ...workers], {
+    acceptCommands: true,
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -217,6 +239,34 @@ it("opens the project chat without a turn and pins an existing conversation with
   await expect.element(page.getByText("Choose a venue for the next session")).toBeVisible();
   await expect.element(page.getByText("Room B is available").first()).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "Project chat" });
+  const toggle = (name: string) => panel.getByRole("button", { name, exact: true });
+  await toggle("Close").click();
+  const progressButton = page.getByRole("button", { name: /^Progress/ });
+  await expect
+    .element(progressButton)
+    .toHaveAccessibleName("Progress, In progress 1, Completed 1, Stopped 1");
+  expect(progressButton.element().querySelectorAll("svg")).toHaveLength(3);
+  await progressButton.click();
+  await panel
+    .getByRole("article")
+    .filter({ hasText: "Dates" })
+    .getByRole("button", { name: "Settle thread" })
+    .click();
+  await expect
+    .element(page.getByRole("button", { name: /Dates.*Saturday is best/ }))
+    .not.toBeInTheDocument();
+  await expect.element(toggle("Settled (1)")).toHaveAttribute("aria-expanded", "false");
+  await expect.element(panel.getByRole("link", { name: "Dates" })).not.toBeInTheDocument();
+  await toggle("Close").click();
+  await expect.element(progressButton).toHaveAccessibleName("Progress, In progress 1, Stopped 1");
+  await progressButton.click();
+  await toggle("Settled (1)").click();
+  await toggle("Un-settle thread").click();
+  await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
+  await toggle("Settle finished").click();
+  await expect.element(toggle("Settled (2)")).toHaveAttribute("aria-expanded", "false");
+  await expect.element(panel.getByRole("link", { name: "Venues" })).toBeVisible();
   await page.getByRole("button", { name: "Project chat settings" }).click();
   const settings = page.getByRole("dialog");
   await expect
@@ -238,7 +288,9 @@ it("opens the project chat without a turn and pins an existing conversation with
     );
   });
   await page.viewport(390, 844);
-  await page.getByRole("button", { name: /^Progress/ }).click();
+  await expect.element(progressButton).toHaveAccessibleName("Progress, In progress 1");
+  expect(progressButton.element().querySelectorAll("svg")).toHaveLength(1);
+  await progressButton.click();
   await expect
     .element(page.getByRole("dialog").getByText("Choose a venue for the next session"))
     .toBeVisible();

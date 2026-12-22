@@ -282,6 +282,11 @@ it("keeps delegated requests and unseen results visible after the project chat g
     count: 1,
   });
   expect(summary(done)).toMatchObject({ kind: "done" });
+  const settled = { settledAt: "2026-03-09T10:03:00.000Z", settledOverride: "settled" as const };
+  expect(summary({ ...done, ...settled }, { ...failure, ...settled })).toMatchObject({
+    kind: "idle",
+    lastCompletion: 0,
+  });
   expect(
     projectStatuses(
       [{ ...chat, lastVisitedAt: "2026-03-09T10:03:00.000Z" }, failure, done],
