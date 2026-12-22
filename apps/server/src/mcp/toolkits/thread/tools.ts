@@ -88,7 +88,7 @@ const commandTool = {
 const ProjectFocusTool = Tool.make("t3_project_focus_set", {
   ...commandTool,
   description:
-    "Set this project chat's focus to one sentence (up to 800 characters). An empty string clears it.",
+    'Update project focus and latest progress in 1-2 short sentences (max 800 chars). "" clears it.',
   parameters: Schema.Struct({ focus: Schema.String }),
 })
   .annotate(Tool.Title, "Update project focus")

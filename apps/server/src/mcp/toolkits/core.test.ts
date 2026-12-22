@@ -24,6 +24,7 @@ import {
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
@@ -233,6 +234,16 @@ it.effect("the coordinator updates and clears only its own project focus", () =>
   const chat = { pinnedThreadIds: [ThreadId.make("pinned")] };
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
+    const coordinator = { ...scope, thread: { ...scope.thread!, projectChat: true } };
+    const focusTool = server.tools.find(({ tool }) => tool.name === "t3_project_focus_set")!;
+    const enabled = Context.getOrUndefined(focusTool.annotations, McpSchema.EnabledWhen)!;
+    const visible = Effect.sync(() => enabled(client.initializePayload));
+    expect(
+      yield* Effect.provideService(visible, McpInvocationContext.McpInvocationContext, scope),
+    ).toBe(false);
+    expect(
+      yield* Effect.provideService(visible, McpInvocationContext.McpInvocationContext, coordinator),
+    ).toBe(true);
     const setFocus = (focus: string) =>
       server
         .callTool({
@@ -240,10 +251,7 @@ it.effect("the coordinator updates and clears only its own project focus", () =>
           arguments: { focus },
         })
         .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            ...scope,
-            thread: { ...scope.thread!, projectChat: true },
-          }),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, coordinator),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
     const threads = yield* ThreadManagement.ThreadManagementService;

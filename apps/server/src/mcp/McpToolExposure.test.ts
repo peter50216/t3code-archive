@@ -9,9 +9,11 @@ const exposure = McpToolExposure.make(
 );
 
 // An agent must know t3_question before it has a question; a search would come too late.
-it("lists t3_question before any search in both deferring modes", () => {
+it("lists t3_question and t3_project_focus_set before any search in both deferring modes", () => {
   assert.isTrue(exposure.isListed("session", "t3_question", "deferred"));
   assert.isTrue(exposure.isListed("session", "t3_question", "deferred-proxy"));
+  assert.isTrue(exposure.isListed("session", "t3_project_focus_set", "deferred"));
+  assert.isTrue(exposure.isListed("session", "t3_project_focus_set", "deferred-proxy"));
   assert.isFalse(exposure.isListed("session", "t3_pending_request", "deferred"));
   assert.isFalse(exposure.isListed("session", "t3_pending_request", "deferred-proxy"));
 });

@@ -15,6 +15,7 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "delegate_task",
   "task_status",
   "t3_question",
+  "t3_project_focus_set",
   TOOL_SEARCH,
 ]);
 
