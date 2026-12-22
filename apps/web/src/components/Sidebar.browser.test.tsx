@@ -37,14 +37,17 @@ import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { Route as HomeRoute } from "../routes/_chat.index";
+import { useHandleNewThread, useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readProject,
   readThreadShell,
+  useAllEnvironmentShellsBootstrapped,
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
@@ -112,6 +115,73 @@ function project(id: string): Project {
     scripts: [],
   };
 }
+
+// The thread list and its controls belong to General.
+const tabKey = "sidebar-projects-tab";
+localStorage.setItem(tabKey, "false");
+
+it("opens the dashboard by default and remembers the selected tab on the next home visit", async () => {
+  using stack = new DisposableStack();
+  localStorage.removeItem(tabKey);
+  stack.defer(() => localStorage.setItem(tabKey, "false"));
+  using _context = vi.spyOn(HomeRoute, "useRouteContext").mockReturnValue({
+    authGateState: { status: "authenticated" },
+  });
+  const active = project("active");
+  const start = vi.fn().mockResolvedValue({ draftId: "draft", threadId: "thread" });
+  vi.mocked(useProjects).mockReturnValue([active]);
+  vi.mocked(readProject).mockReturnValue(active);
+  vi.mocked(useNewThreadHandler).mockReturnValue(start);
+  vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(false);
+  stack.defer(() => {
+    vi.mocked(useProjects).mockReset();
+    vi.mocked(readProject).mockReset();
+    vi.mocked(useNewThreadHandler).mockReset();
+    vi.mocked(useAllEnvironmentShellsBootstrapped).mockReset();
+  });
+
+  const Home = HomeRoute.options.component!;
+  const sidebar = (
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>
+  );
+  {
+    await using screen = await render(<Home />);
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/dashboard"));
+    expect(start).not.toHaveBeenCalled();
+  }
+  {
+    await using screen = await render(sidebar);
+    await expect
+      .element(screen.getByRole("button", { name: "Projects", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+    await screen.getByRole("button", { name: "General", exact: true }).click();
+  }
+  vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
+  {
+    await using _screen = await render(<Home />);
+    expect(start).toHaveBeenCalledExactlyOnceWith(
+      scopeProjectRef(active.environmentId, active.id),
+      {
+        replace: true,
+      },
+    );
+  }
+  {
+    await using screen = await render(sidebar);
+    await screen.getByRole("button", { name: "Projects", exact: true }).click();
+    expect(localStorage.getItem(tabKey)).toBe("true");
+  }
+  {
+    await using screen = await render(<Home />);
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/dashboard"));
+    expect(start).toHaveBeenCalledTimes(1);
+  }
+  vi.mocked(useProjects).mockReturnValue([]);
+  await using screen = await render(<Home />);
+  await expect.element(screen.getByText("What should we work on?")).toBeVisible();
+});
 
 describe("sidebar header new thread", () => {
   it.each([

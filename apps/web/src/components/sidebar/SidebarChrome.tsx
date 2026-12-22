@@ -13,6 +13,7 @@ import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-route
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { useSidebarProjectsTab } from "../../hooks/useSidebarProjectsTab";
 import { isHomeDraftOpen } from "../../homeDraft";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -182,6 +183,7 @@ function HistoryNavigationButton({
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
   const router = useRouter();
+  const [preferProjects] = useSidebarProjectsTab();
   return (
     <Link
       aria-label={gt`T3 Code home`}
@@ -193,7 +195,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
         // Modified clicks open another tab or window.
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         // Home would replace itself with this same draft, leaving a duplicate Back stop.
-        if (isHomeDraftOpen(router)) event.preventDefault();
+        if (!preferProjects && isHomeDraftOpen(router)) event.preventDefault();
       }}
       to="/"
     >

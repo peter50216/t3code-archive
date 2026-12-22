@@ -152,6 +152,7 @@ import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useSidebarProjectsTab } from "../hooks/useSidebarProjectsTab";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
   useEnvironmentIdentities,
@@ -1239,11 +1240,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
-  const [preferProjects, setPreferProjects] = useLocalStorage(
-    "sidebar-projects-tab",
-    false,
-    Schema.Boolean,
-  );
+  const [preferProjects, setPreferProjects] = useSidebarProjectsTab();
   const dashboard = routeUtilityPathname === "/dashboard" || routeUtilityPathname === "/dashboard/";
   const tabRoute =
     routeThreadKey ??

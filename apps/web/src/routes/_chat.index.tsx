@@ -15,6 +15,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { pickHomeProject } from "../homeDraft";
+import { useSidebarProjectsTab } from "../hooks/useSidebarProjectsTab";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import {
@@ -35,13 +36,29 @@ const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  const [preferProjects] = useSidebarProjectsTab();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return preferProjects ? <IndexProjectsLanding /> : <IndexDraftLanding />;
+}
+
+function IndexProjectsLanding() {
+  const hasProjects = useProjects().length > 0;
+  const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  const router = useRouter();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigate only if the user is still on the index when projects arrive
+  useEffect(() => {
+    if (hasProjects && router.state.location.pathname === "/") {
+      void router.navigate({ to: "/dashboard", replace: true });
+    }
+  }, [hasProjects, router]);
+
+  return bootstrapped && !hasProjects ? <NoProjectsHero /> : null;
 }
 
 function IndexDraftLanding() {

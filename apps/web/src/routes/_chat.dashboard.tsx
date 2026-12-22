@@ -19,10 +19,14 @@ import { Badge } from "~/components/ui/badge";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
+import { rememberDashboardTab } from "~/hooks/useSidebarProjectsTab";
 import { useQuietThreadShells, useProjects } from "~/state/entities";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "~/state/environments";
 
-export const Route = createFileRoute("/_chat/dashboard")({ component: Dashboard });
+export const Route = createFileRoute("/_chat/dashboard")({
+  component: Dashboard,
+  onEnter: rememberDashboardTab,
+});
 
 function projectKey(environmentId: string, projectId: string) {
   return JSON.stringify([environmentId, projectId]);
