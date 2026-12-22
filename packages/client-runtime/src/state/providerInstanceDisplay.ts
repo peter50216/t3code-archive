@@ -1,4 +1,8 @@
 import {
+  isProviderSnapshotHealthy,
+  type ProviderReadinessSnapshot,
+} from "@t3tools/shared/providerSelection";
+import {
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
@@ -187,25 +191,6 @@ export function shouldShowInstanceBadge(
     if (isBadgeSibling(entry, candidate) && ++sharedProviderCount > 1) return true;
   }
   return false;
-}
-
-type ProviderReadinessSnapshot = Pick<
-  ServerProvider,
-  "status" | "installed" | "auth" | "models" | "subProviders" | "modelsRetained"
->;
-
-/** A warning still offers the models of sub-providers that report no problem of their own. */
-export function isProviderSnapshotHealthy(snapshot: ProviderReadinessSnapshot): boolean {
-  if (snapshot.status === "ready") return true;
-  if (snapshot.status !== "warning") return false;
-  const usable = new Set(
-    snapshot.subProviders?.flatMap((subProvider) =>
-      subProvider.unavailableReason === undefined ? [subProvider.name] : [],
-    ),
-  );
-  return snapshot.models.some(
-    (model) => model.subProvider !== undefined && usable.has(model.subProvider),
-  );
 }
 
 /**

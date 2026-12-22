@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   EventId,
   ProjectId,
@@ -22,7 +23,10 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorV2,
+  OrchestratorRuntimeModeAboveCeilingError,
+} from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
@@ -41,7 +45,8 @@ import { ProjectToolkit } from "./tools.ts";
 const environmentId = EnvironmentId.make("environment");
 
 const clientLaunchHarness = (input: {
-  readonly runtimeModeCeiling: RuntimeMode;
+  readonly runtimeModeCeiling: RuntimeMode | "read-only";
+  readonly projectChatPrimaryModel?: ModelSelection;
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
@@ -82,6 +87,7 @@ const clientLaunchHarness = (input: {
       capabilities: { repositoryIdentity: false },
     },
     settings: {
+      projectChatPrimaryModel: input.projectChatPrimaryModel ?? null,
       fallbackModelSelection: input.fallbackModel ?? null,
       ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
@@ -1079,6 +1085,141 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       const result = yield* call("t3_project_read", { projectId });
 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
+    }),
+  ),
+);
+
+it.effect("concurrent requests create one empty project chat and replace it after archive", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const primary = { instanceId: ProviderInstanceId.make("codex"), model: "chat-model" };
+      const { call, projectId, built } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        defaultRuntimeMode: "full-access",
+        projectChatPrimaryModel: primary,
+        launched: [],
+      });
+      const orchestrator = yield* OrchestratorV2.pipe(Effect.provideContext(built));
+      const generic = yield* orchestrator
+        .dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("generic"),
+          threadId: ThreadId.make("generic"),
+          projectId,
+          title: "Generic",
+          modelSelection: primary,
+          runtimeMode: "auto",
+          interactionMode: "default",
+          worktreePath: null,
+          branch: null,
+          createdBy: "agent",
+          creationSource: "mcp",
+          projectChat: {},
+        })
+        .pipe(Effect.flip);
+      expect(generic._tag).toBe("OrchestratorDispatchError");
+      const ensure = Effect.gen(function* () {
+        const result = (yield* call("t3_project_chat_ensure", { projectId })).at(-1)!.result;
+        if (!("created" in result)) return yield* Effect.fail(result);
+        return result;
+      });
+      const results = yield* Effect.all([ensure, ensure, ensure], { concurrency: "unbounded" });
+      const first = results.find((result) => result.created)!;
+      expect(first).toMatchObject({
+        projectId,
+        created: true,
+        link: expect.stringContaining(first.threadId),
+      });
+      expect(results.filter((result) => !result.created)).toEqual(
+        Array.from({ length: 2 }, () => ({ ...first, created: false })),
+      );
+      expect(yield* ensure).toEqual({ ...first, created: false });
+      const projection = yield* orchestrator.getThreadProjection(first.threadId);
+      expect(projection.thread).toMatchObject({
+        projectId,
+        projectChat: {},
+        createdBy: "agent",
+        creationSource: "mcp",
+        modelSelection: primary,
+        runtimeMode: "auto",
+        interactionMode: "default",
+        worktreePath: null,
+      });
+      expect(projection.runs).toEqual([]);
+      expect(projection.messages).toEqual([]);
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive"),
+        threadId: first.threadId,
+      });
+      const replacement = yield* ensure;
+      expect(replacement.created).toBe(true);
+      expect(replacement.threadId).not.toBe(first.threadId);
+      const missing = yield* call("t3_project_chat_ensure", {
+        projectId: ProjectId.make("missing"),
+      });
+      expect(missing.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: "The project was not found.",
+      });
+    }),
+  ),
+);
+
+it.effect.each([
+  { runtimeModeCeiling: "read-only" as const },
+  { runtimeModeCeiling: "full-access" as const, linked: true },
+])("refuses project chat creation for %o", (caller) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { call, projectId } = yield* clientLaunchHarness({ ...caller, launched: [] });
+      const result = yield* call("t3_project_chat_ensure", { projectId });
+      expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+    }),
+  ),
+);
+
+it.effect("a project chat uses the provider's default model and keeps a narrower runtime", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("codex");
+      const { call, projectId, built } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        defaultRuntimeMode: "approval-required",
+        providers: [
+          {
+            instanceId,
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            installed: true,
+            status: "ready",
+            version: null,
+            auth: { status: "authenticated" },
+            checkedAt: "2026-01-01T00:00:00Z",
+            models: [
+              { slug: "first", name: "First", isCustom: false, capabilities: null },
+              {
+                slug: "preferred",
+                name: "Preferred",
+                isCustom: false,
+                isDefault: true,
+                capabilities: null,
+              },
+            ],
+            slashCommands: [],
+            skills: [],
+          },
+        ],
+        launched: [],
+      });
+      const result = (yield* call("t3_project_chat_ensure", { projectId })).at(-1)!.result;
+      if (!("created" in result)) return yield* Effect.fail(result);
+      const orchestrator = yield* OrchestratorV2.pipe(Effect.provideContext(built));
+      const projection = yield* orchestrator.getThreadProjection(result.threadId);
+      expect(projection.thread).toMatchObject({
+        modelSelection: { instanceId, model: "preferred" },
+        runtimeMode: "approval-required",
+      });
     }),
   ),
 );

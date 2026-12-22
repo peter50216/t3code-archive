@@ -1,3 +1,4 @@
+import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
@@ -83,6 +84,24 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const ProjectChatEnsureTool = Tool.make("t3_project_chat_ensure", {
+  ...shared,
+  description:
+    "Get the active project chat or create an empty one. Starts no turn. Local projects only. Cite `link`.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    projectId: ProjectId,
+  }),
+  success: Schema.Struct({
+    projectId: ProjectId,
+    threadId: ThreadId,
+    link: Schema.String,
+    created: Schema.Boolean,
+  }),
+  dependencies: [...shared.dependencies, OrchestratorV2, ProviderRegistry.ProviderRegistry],
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
@@ -262,6 +281,7 @@ export const ProjectToolkit = Toolkit.make(
   ThreadImportTool,
   ProjectListTool,
   ProjectReadTool,
+  ProjectChatEnsureTool,
   ProjectCreateTool,
   ProjectUpdateTool,
   ProjectDeleteTool,

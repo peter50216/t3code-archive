@@ -8,6 +8,15 @@ function completed(input: unknown, output?: unknown): T3ToolSummaryCall {
 }
 
 describe("summarizeT3ToolCalls", () => {
+  it("counts only new project chats as created threads", () => {
+    const existing = completed({}, { threadId: "existing", created: false });
+    const created = completed({}, { threadId: "new", created: true });
+    expect(summarizeT3ToolCalls("thread-create", [existing]).label).toBe("Read 1 thread");
+    expect(summarizeT3ToolCalls("thread-create", [existing, created]).label).toBe(
+      "Created 1 thread",
+    );
+  });
+
   it("excludes failed and unfinished sends even if the provider reports completed", () => {
     const calls: T3ToolSummaryCall[] = [
       completed({ threadId: "success" }, { messageId: "ok", threadId: "success" }),

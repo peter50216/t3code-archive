@@ -1,4 +1,6 @@
-import { resolveProjectChatModelSelection } from "@t3tools/shared/usageLimits";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveProjectDefaultProviderModelSelection } from "@t3tools/shared/providerSelection";
+import { projectChatDefaults, resolveProjectChatModelSelection } from "@t3tools/shared/usageLimits";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { projectChatHandoff } from "./projectChat.ts";
 import { graphemePrefix, graphemeSegmenter } from "@t3tools/shared/graphemes";
@@ -517,7 +519,22 @@ export interface OrchestratorV2DispatchResult {
   readonly replayed?: true;
 }
 
+export class ProjectChatUnavailable extends Schema.TaggedError<ProjectChatUnavailable>()(
+  "ProjectChatUnavailable",
+  { message: Schema.String },
+) {}
+
 export interface OrchestratorV2Shape {
+  readonly ensureProjectChat: (input: {
+    readonly projectId: ProjectId;
+    readonly commandId: CommandId;
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+  }) => Effect.Effect<
+    { readonly threadId: ThreadId; readonly created: boolean },
+    OrchestratorV2Error | ProjectChatUnavailable,
+    ProviderRegistry
+  >;
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
@@ -2024,6 +2041,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     NonNullable<OrchestrationV2ProviderTurn["runAttemptId"]>
   >();
   const messageIntake = yield* KeyedLock.make<ThreadId>();
+  const ensuredProjectChat = Symbol("ensuredProjectChat");
   const projectChatLocks = yield* KeyedLock.make<ProjectId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
@@ -5010,7 +5028,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const emitEvent = emit(events, command);
     if (command.projectChat !== undefined) {
       if (
-        command.createdBy !== "user" ||
+        (command.createdBy !== "user" && !(ensuredProjectChat in command)) ||
         command.linkOrigin !== undefined ||
         command.workflowRun !== undefined ||
         command.importedNativeThread !== undefined ||
@@ -21482,6 +21500,58 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    ensureProjectChat: Effect.fn("Orchestrator.ensureProjectChat")(function* (input) {
+      const { projectId, commandId } = input;
+      const create = { type: "thread.create", commandId } as const;
+      return yield* projectChatLocks.withLock(
+        projectId,
+        Effect.gen(function* () {
+          const project = yield* projects.get(projectId).pipe(mapDispatchError(create));
+          if (Option.isNone(project) || project.value.deletedAt !== null)
+            return yield* new ProjectChatUnavailable({ message: "The project was not found." });
+          const existing = yield* projectionStore
+            .findProjectChat(projectId)
+            .pipe(mapDispatchError(create));
+          if (existing !== null) return { threadId: existing, created: false };
+          const settings = yield* serverSettings.getSettings.pipe(mapDispatchError(create));
+          const providers = yield* (yield* ProviderRegistry).getProviders;
+          const modelSelection =
+            projectChatDefaults(settings, providers, projectId).primaryModel ??
+            resolveProjectDefaultProviderModelSelection(providers, settings, projectId);
+          if (
+            !modelSelection ||
+            !resolveProjectProviderInstanceEnabled(settings, projectId, modelSelection.instanceId)
+          )
+            return yield* new ProjectChatUnavailable({
+              message: "No enabled model is selected for this project chat.",
+            });
+          const { defaultRuntimeMode } = resolveProjectSettings(settings, projectId).settings;
+          const threadId = ThreadId.make(commandId);
+          const command = {
+            ...create,
+            [ensuredProjectChat]: true,
+            projectId,
+            threadId,
+            title: project.value.title.trim()
+              ? `${project.value.title.trim()} · Project chat`
+              : "Project chat",
+            modelSelection,
+            runtimeMode: isRuntimeModeAbove(defaultRuntimeMode, input.runtimeMode)
+              ? input.runtimeMode
+              : defaultRuntimeMode,
+            interactionMode: input.interactionMode,
+            projectChat: {},
+            branch: null,
+            worktreePath: null,
+            createdBy: "agent",
+            creationSource: "mcp",
+          } as const;
+          // The project lock is already held. Take only the new thread's dispatch lock.
+          yield* threadDispatch.withLock(threadId, dispatchWithReceiptEffect(command));
+          return { threadId, created: true };
+        }),
+      );
+    }),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

@@ -21,7 +21,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorV2,
+} from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -902,6 +905,39 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         });
       return (yield* withSavedProjectSettings)(result.value);
     }),
+  ),
+  t3_project_chat_ensure: McpToolAccess.startsThreads(
+    () => ({}),
+    ({ projectId }, { runtimeMode, interactionMode, linkOrigin }) =>
+      Effect.gen(function* () {
+        if (linkOrigin !== undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Project chats are available only to local callers.",
+          });
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const orchestrator = yield* OrchestratorV2;
+        const result = yield* orchestrator
+          .ensureProjectChat({
+            projectId,
+            commandId: yield* newCommandId(),
+            runtimeMode,
+            interactionMode,
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              error._tag === "ProjectChatUnavailable"
+                ? new OrchestratorMcpFailure({ code: "invalid_request", message: error.message })
+                : unavailable(),
+            ),
+          );
+        return {
+          projectId,
+          ...result,
+          link: McpInvocationContext.threadLinkFor(scope, result.threadId),
+        };
+      }),
+    { refused: "create a project chat" },
   ),
   t3_project_create: McpToolAccess.writesEnvironment(
     ({ workspaceRoot, ...input }) =>

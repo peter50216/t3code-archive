@@ -2168,6 +2168,8 @@ export function summarizeT3ToolCalls(
       break;
     }
     case "thread-create": {
+      if (done && completed.every((call) => call.output?.created === false))
+        return summarizeT3ToolCalls("thread-read", calls, resolve);
       const createdIds: string[] = [];
       const resultsKnown =
         completed.length > 0 &&
@@ -2175,7 +2177,7 @@ export function summarizeT3ToolCalls(
           const threads = Array.isArray(call.output?.threads) ? call.output.threads : [call.output];
           return threads.every((thread) => {
             const record = asRecord(thread);
-            if (record?.status === "rolled_back") return true;
+            if (record?.status === "rolled_back" || record?.created === false) return true;
             const threadId = id(record?.threadId);
             if (!threadId) return false;
             createdIds.push(threadId);
