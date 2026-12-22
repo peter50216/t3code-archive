@@ -39,6 +39,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { projectChatHandoff } from "./projectChat.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -1566,6 +1567,22 @@ it.effect.each([false, true])(
         }
         assert.isNull(early ?? null);
         assert.lengthOf(partial.runs, 1);
+        const handoff = (usedTokens: number, maxTokens: number) =>
+          projectChatHandoff(
+            {
+              runs: partial.runs,
+              providerThreads: [
+                { ...partial.providerThreads[0]!, contextUsage: { usedTokens, maxTokens } },
+              ],
+              providerTurns: [],
+            },
+            parentRun.modelSelection,
+            now,
+          );
+        assert.isUndefined(handoff(119_999, 200_000));
+        assert.equal(handoff(120_000, 200_000), "context");
+        assert.isUndefined(handoff(64_999, 100_000));
+        assert.equal(handoff(65_000, 100_000), "context");
         yield* TestClock.adjust("61 minutes");
         const waking = yield* nextEvent(turnRunning);
         yield* finishTurn(recorder, 1, child.runs[0]!.id);

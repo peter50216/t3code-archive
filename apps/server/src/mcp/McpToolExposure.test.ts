@@ -17,3 +17,13 @@ it("lists t3_question and t3_project_focus_set before any search in both deferri
   assert.isFalse(exposure.isListed("session", "t3_pending_request", "deferred"));
   assert.isFalse(exposure.isListed("session", "t3_pending_request", "deferred-proxy"));
 });
+
+it("lists worker thread tools before search only in project chats", () => {
+  for (const mode of ["deferred", "deferred-proxy"] as const) {
+    for (const tool of ["t3_thread_read", "t3_thread_send"]) {
+      assert.isTrue(exposure.isListed("session", tool, mode, true));
+      assert.isFalse(exposure.isListed("session", tool, mode));
+    }
+    assert.isFalse(exposure.isListed("session", "t3_thread_launch", mode, true));
+  }
+});

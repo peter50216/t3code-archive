@@ -53,6 +53,7 @@ export class McpToolExposure extends Context.Service<
       providerSessionId: string,
       tool: string,
       mode?: McpToolExposureMode,
+      projectChat?: boolean,
     ) => boolean;
   }
 >()("t3/mcp/McpToolExposure") {}
@@ -155,9 +156,10 @@ export const make = (
       }
       return found.map(({ name, description }) => ({ name, description }));
     }),
-    isListed: (providerSessionId, tool, mode = "deferred") =>
-      mode === "deferred-proxy"
+    isListed: (providerSessionId, tool, mode = "deferred", projectChat = false) =>
+      (projectChat && (tool === "t3_thread_read" || tool === "t3_thread_send")) ||
+      (mode === "deferred-proxy"
         ? PROXY_DIRECT_TOOLS.has(tool)
-        : DIRECT_TOOLS.has(tool) || loaded.get(providerSessionId)?.has(tool) === true,
+        : DIRECT_TOOLS.has(tool) || loaded.get(providerSessionId)?.has(tool) === true),
   });
 };
