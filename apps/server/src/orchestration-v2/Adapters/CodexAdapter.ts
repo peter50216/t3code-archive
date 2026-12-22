@@ -1989,6 +1989,7 @@ function codexThreadRuntimeParams(input: {
                 ([name, value]) => [`shell_environment_policy.set.${name}`, value],
               ),
             ),
+            "shell_environment_policy.set.T3_THREAD_ID": threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
               (input.mcpServerNames?.stdio ?? [])

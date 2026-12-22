@@ -141,6 +141,8 @@ export const WorkloadSnapshot = Schema.Struct({
     Schema.Struct({
       agent: NonBlankString,
       project: NonBlankString,
+      threadId: Schema.optionalKey(NonBlankString),
+      cwd: Schema.optionalKey(NonBlankString),
       command: NonBlankString,
       tier: Schema.Literals(["heavy", "medium"]),
       queued: NonNegativeInt,

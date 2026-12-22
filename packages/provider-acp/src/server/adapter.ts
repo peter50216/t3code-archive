@@ -1294,6 +1294,7 @@ function acpMcpProcessEnvironment(
     // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
     // because this package cannot reach apps/server).
     T3CODE_THREAD_ID: session.threadId,
+    T3_THREAD_ID: session.threadId,
     T3_ACP_MCP_ENDPOINT: session.endpoint,
     T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
     T3_ACP_MCP_NODE: self.command,
@@ -2839,7 +2840,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         }),
     ).pipe(Effect.map((pairs) => new Map(pairs)));
   // Terminals only need the MCP env, so they skip the executable lookups readMcpContext does.
-  const readTerminalEnvironment = (threadId: ThreadId | null) =>
+  const readTerminalEnvironment = (
+    threadId: ThreadId | null,
+  ): Effect.Effect<NodeJS.ProcessEnv | undefined> =>
     threadId === null || options.clientTerminals === undefined
       ? Effect.undefined
       : mcpSessions
@@ -2847,7 +2850,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           .pipe(
             Effect.map((session) =>
               session === undefined
-                ? undefined
+                ? { T3_THREAD_ID: threadId }
                 : acpMcpProcessEnvironment(session, self, callLauncher),
             ),
           );
@@ -2859,7 +2862,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
       : Effect.gen(function* () {
           const session = yield* mcpSessions.read(threadId);
           const commands = yield* resolveCommands(session);
-          return acpMcpContext(
+          const context = acpMcpContext(
             session,
             self,
             flavor.mcpOverHttp,
@@ -2867,6 +2870,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             callLauncher,
             (server, command) => commands.get(server) ?? command,
           );
+          return session === undefined
+            ? { ...context, processEnvironment: { T3_THREAD_ID: threadId } }
+            : context;
         });
   const driver = flavor.driver;
   const continuationRequests = options.continuationRequests;

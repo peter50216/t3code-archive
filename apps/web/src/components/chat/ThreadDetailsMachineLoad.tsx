@@ -5,6 +5,13 @@ import {
   summarizeHostStorage,
 } from "@t3tools/client-runtime/host-storage";
 import type { EnvironmentId, HostPressureLevel, HostResourcesSnapshot } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import { useProjects } from "../../state/entities";
+import { environmentThreadShells } from "../../state/threads";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { resolveWorkloadThread } from "./workloadThread.logic";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
@@ -12,6 +19,7 @@ import { use, useState, useSyncExternalStore } from "react";
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
@@ -263,61 +271,105 @@ export function ThreadDetailsMachineLoad({
         ) : null}
       </div>
       {snapshot.workload && snapshot.workload.jobs.length > 0 ? (
-        <ol className="mx-2.5 mt-2 divide-y divide-border/60 border-t border-border/60 text-xs">
-          {snapshot.workload.jobs.map((job, index) => {
-            const seconds = Math.max(
-              0,
-              Math.floor((snapshot.sampledAt - (job.started ?? job.queued)) / 1000),
-            );
-            const position = snapshot
-              .workload!.jobs.slice(0, index + 1)
-              .filter((item) => !item.started).length;
-            const reason = snapshot.workload!.pressure;
-            const state = job.started
-              ? gt`Running`
-              : reason === "memory"
-                ? gt`Low memory`
-                : reason === "agents"
-                  ? gt`Agent memory limit`
-                  : reason === "psi"
-                    ? gt`Memory pressure`
-                    : gt`Waiting for capacity`;
-            return (
-              <li
-                key={[job.queued, job.project, index].join("-")}
-                className="flex flex-col gap-1 py-2 last:pb-0"
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium wrap-anywhere">{job.project}</span>
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
-                    {job.tier}
-                  </span>
-                </div>
-                <dl className="flex flex-wrap gap-x-3 gap-y-0.5">
-                  <div className="flex min-w-0 gap-1">
-                    <dt className="text-muted-foreground">{gt`Agent`}</dt>
-                    <dd className="wrap-anywhere">{job.agent}</dd>
-                  </div>
-                  <div className="flex min-w-0 gap-1">
-                    <dt className="text-muted-foreground">{gt`Command`}</dt>
-                    <dd className="font-mono wrap-anywhere">{job.command}</dd>
-                  </div>
-                </dl>
-                <div className="flex items-center gap-1">
-                  <span
-                    className={job.started ? "text-success-foreground" : "text-warning-foreground"}
-                  >
-                    {job.started ? "●" : "#" + position} {state}
-                  </span>
-                  <span className="ms-auto shrink-0 text-muted-foreground tabular-nums">
-                    {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+        <WorkloadJobs
+          environmentId={environmentId}
+          workload={snapshot.workload}
+          sampledAt={snapshot.sampledAt}
+        />
       ) : null}
     </ThreadDetailsSection>
+  );
+}
+
+function WorkloadJobs({
+  environmentId,
+  workload,
+  sampledAt,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly workload: NonNullable<HostResourcesSnapshot["workload"]>;
+  readonly sampledAt: number;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const view = useOwnerWindow();
+  const threads = useAtomValue(environmentThreadShells.environmentThreadsAtom(environmentId));
+  const projects = useProjects().filter((project) => project.environmentId === environmentId);
+  return (
+    <ol className="mx-2.5 mt-2 divide-y divide-border/60 border-t border-border/60 text-xs">
+      {workload.jobs.map((job, index) => {
+        const thread = resolveWorkloadThread(job, threads, projects);
+        const seconds = Math.max(0, Math.floor((sampledAt - (job.started ?? job.queued)) / 1000));
+        const position = workload.jobs.slice(0, index + 1).filter((item) => !item.started).length;
+        const reason = workload.pressure;
+        const state = job.started
+          ? gt`Running`
+          : reason === "memory"
+            ? gt`Low memory`
+            : reason === "agents"
+              ? gt`Agent memory limit`
+              : reason === "psi"
+                ? gt`Memory pressure`
+                : gt`Waiting for capacity`;
+        return (
+          <li
+            key={[job.queued, job.project, index].join("-")}
+            className="flex flex-col gap-1 py-2 last:pb-0"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              {thread ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="cursor-pointer text-start font-medium wrap-anywhere hover:underline"
+                      />
+                    }
+                    onClick={() => {
+                      const ref = resolveThreadOpenRoute(
+                        { environmentId, threadId: thread.id },
+                        thread,
+                        view !== window,
+                      );
+                      void navigate({
+                        to: "/$environmentId/$threadId",
+                        params: buildThreadRouteParams(ref),
+                      });
+                    }}
+                  >
+                    {thread.title.trim() || job.project}
+                  </TooltipTrigger>
+                  <TooltipPopup>{job.project}</TooltipPopup>
+                </Tooltip>
+              ) : (
+                <span className="font-medium wrap-anywhere">{job.project}</span>
+              )}
+              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
+                {job.tier}
+              </span>
+            </div>
+            <dl className="flex flex-wrap gap-x-3 gap-y-0.5">
+              <div className="flex min-w-0 gap-1">
+                <dt className="text-muted-foreground">{gt`Agent`}</dt>
+                <dd className="wrap-anywhere">{job.agent}</dd>
+              </div>
+              <div className="flex min-w-0 gap-1">
+                <dt className="text-muted-foreground">{gt`Command`}</dt>
+                <dd className="font-mono wrap-anywhere">{job.command}</dd>
+              </div>
+            </dl>
+            <div className="flex items-center gap-1">
+              <span className={job.started ? "text-success-foreground" : "text-warning-foreground"}>
+                {job.started ? "●" : "#" + position} {state}
+              </span>
+              <span className="ms-auto shrink-0 text-muted-foreground tabular-nums">
+                {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+              </span>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

@@ -80,6 +80,9 @@ export function useComposerShellCommand(input: ComposerShellCommandInput) {
         command,
         runId,
         env: projectScriptRuntimeEnv({
+          ...(typeof input.composerDraftTarget === "string"
+            ? {}
+            : { extraEnv: { T3_THREAD_ID: input.composerDraftTarget.threadId } }),
           project: { cwd: input.projectRoot },
           worktreePath: input.worktreePath,
         }),
