@@ -97,16 +97,21 @@ function compareQuestions(left: QuestionListItem, right: QuestionListItem): numb
   );
 }
 
-/** The card's view of a listed question. Every listed question is a message-mode question. */
-export function questionCardPrompt(item: QuestionListItem): ThreadPendingUserInput {
+/** The thread and inbox must preserve the same options when the user adds a note. */
+export function questionCardPrompt(
+  item: QuestionListItem | ThreadPendingUserInput,
+): ThreadPendingUserInput {
+  if ("responseCapability" in item && item.origin !== "t3_question") return item;
+  const questions = item.questions.map((question) => ({
+    ...question,
+    allowOptionNotes: item.origin === "t3_question",
+    multiSelect: question.multiSelect ?? false,
+  }));
+  if ("responseCapability" in item) return { ...item, questions };
   return {
     requestId: item.requestId,
     createdAt: DateTime.formatIso(item.createdAt),
-    questions: item.questions.map((question) => ({
-      ...question,
-      allowOptionNotes: item.origin === "t3_question",
-      multiSelect: question.multiSelect ?? false,
-    })),
+    questions,
     responseCapability: "message",
     responseMode: "message",
     dismissible: true,

@@ -58,6 +58,7 @@ import {
   type QuestionSource,
   type QuestionThreadGroup,
 } from "./questions.logic";
+import { QuickQuestion } from "./QuickQuestion";
 import { useOpenQuestionSources } from "./useOpenQuestions";
 
 const QuestionDraft = Schema.NullOr(
@@ -193,6 +194,7 @@ export const QuestionCard = memo(function QuestionCard({
   environmentId,
   projectId,
   canOperate,
+  compact = false,
   item,
 }: {
   readonly environmentId: EnvironmentId;
@@ -201,6 +203,7 @@ export const QuestionCard = memo(function QuestionCard({
     | QuestionListItem
     | { readonly threadId: ThreadId; readonly prompt: ThreadPendingUserInput };
   readonly canOperate: boolean;
+  readonly compact?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -211,8 +214,9 @@ export const QuestionCard = memo(function QuestionCard({
   const dismiss = useOrchestrationCommand(threadEnvironment.dismissUserInput, {
     reportFailure: false,
   });
-  const prompt = "prompt" in item ? item.prompt : questionCardPrompt(item);
-  const keepDraft = "origin" in item && item.origin === "t3_question" && canOperate;
+  const source = "prompt" in item ? item.prompt : item;
+  const prompt = questionCardPrompt(source);
+  const keepDraft = canOperate && source.origin === "t3_question";
   const draftKey =
     "t3:question:" + userInputDraftKey(environmentId, item.threadId, prompt.requestId);
   const [saved] = useState(() =>
@@ -283,9 +287,11 @@ export const QuestionCard = memo(function QuestionCard({
     if (!progress.isLastQuestion && progress.canAdvance)
       setQuestionIndex(progress.questionIndex + 1);
   };
+  const canSubmit = progress.isComplete && (!compact || hasQuestionDraft(answers));
   const submit = async () => {
+    if (!canSubmit || busy || !canOperate) return;
     const resolved = buildPendingUserInputAnswers(prompt.questions, answers);
-    if (resolved === null || busy) return;
+    if (resolved === null) return;
     setBusy(true);
     setError(null);
     const result = await respond({
@@ -337,6 +343,114 @@ export const QuestionCard = memo(function QuestionCard({
     </div>
   ) : null;
 
+  const footer = (
+    <div
+      className={
+        compact
+          ? "flex min-w-0 flex-wrap items-center gap-2"
+          : "flex min-w-0 flex-col gap-2 ps-11 pe-4 pt-1 pb-3 sm:ps-10.5"
+      }
+    >
+      {activeQuestion !== null && activeQuestion.allowCustomAnswer !== false ? (
+        <div className={compact ? "min-w-0 flex-1" : undefined}>
+          <Textarea
+            size="sm"
+            rows={1}
+            onKeyDown={
+              compact
+                ? (event) => {
+                    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (progress.isLastQuestion) void submit();
+                    else advance();
+                  }
+                : undefined
+            }
+            value={progress.customAnswer}
+            onChange={(event) => changeCustomAnswer(event.target.value)}
+            placeholder={
+              activeQuestion.allowOptionNotes
+                ? progress.selectedOptionValues.length > 0
+                  ? gt`Add an optional comment...`
+                  : gt`Type your answer`
+                : gt`Or type your own answer`
+            }
+            aria-label={gt`Your own answer`}
+            disabled={busy || !canOperate}
+          />
+        </div>
+      ) : null}
+      {canOperate ? null : (
+        <p className="w-full text-xs text-muted-foreground">
+          {gt`This connection cannot change threads or projects.`}
+        </p>
+      )}
+      {error === null ? null : (
+        <p className="w-full text-xs text-destructive-foreground wrap-anywhere" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!compact && prompt.dismissible && (
+          <Button
+            variant="ghost"
+            disabled={busy || !canOperate}
+            onClick={() => void dismissQuestion()}
+          >
+            {gt`Dismiss`}
+          </Button>
+        )}
+        {progress.questionIndex > 0 ? (
+          <Button
+            size={compact ? "sm" : "default"}
+            variant="outline"
+            disabled={busy || !canOperate}
+            onClick={() => setQuestionIndex(progress.questionIndex - 1)}
+          >
+            {gt`Back`}
+          </Button>
+        ) : null}
+        {progress.isLastQuestion ? (
+          <Button
+            size={compact ? "sm" : "default"}
+            disabled={busy || !canOperate || !canSubmit}
+            onClick={() => void submit()}
+          >
+            {gt`Submit`}
+          </Button>
+        ) : (
+          <Button
+            size={compact ? "sm" : "default"}
+            disabled={busy || !canOperate || !progress.canAdvance}
+            onClick={() => setQuestionIndex(progress.questionIndex + 1)}
+          >
+            {gt`Next`}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
+  if (compact && activeQuestion) {
+    return (
+      <QuickQuestion
+        key={activeQuestion.id}
+        question={activeQuestion}
+        selected={progress.selectedOptionValues}
+        disabled={busy || !canOperate}
+        onToggle={toggleOption}
+        onDismiss={dismissQuestion}
+        cwd={cwd}
+        threadRef={threadRef}
+      >
+        {notice}
+        {footer}
+      </QuickQuestion>
+    );
+  }
+
   return (
     // The banner root sets the icon column and type scale that the card's rows use.
     <ComposerBanner.Root
@@ -359,70 +473,7 @@ export const QuestionCard = memo(function QuestionCard({
         scrollOptions={false}
         notice={notice}
       >
-        <div className="flex min-w-0 flex-col gap-2 ps-11 pe-4 pt-1 pb-3 sm:ps-10.5">
-          {activeQuestion !== null && activeQuestion.allowCustomAnswer !== false ? (
-            <Textarea
-              size="sm"
-              rows={1}
-              value={progress.customAnswer}
-              onChange={(event) => changeCustomAnswer(event.target.value)}
-              placeholder={
-                activeQuestion.allowOptionNotes
-                  ? progress.selectedOptionValues.length > 0
-                    ? gt`Add an optional comment...`
-                    : gt`Type your answer`
-                  : gt`Or type your own answer`
-              }
-              aria-label={gt`Your own answer`}
-              disabled={busy || !canOperate}
-            />
-          ) : null}
-          {canOperate ? null : (
-            <p className="text-xs text-muted-foreground">
-              {gt`This connection cannot change threads or projects.`}
-            </p>
-          )}
-          {error === null ? null : (
-            <p className="text-xs text-destructive-foreground wrap-anywhere" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {prompt.dismissible && (
-              <Button
-                variant="ghost"
-                disabled={busy || !canOperate}
-                onClick={() => void dismissQuestion()}
-              >
-                {gt`Dismiss`}
-              </Button>
-            )}
-            {progress.questionIndex > 0 ? (
-              <Button
-                variant="outline"
-                disabled={busy || !canOperate}
-                onClick={() => setQuestionIndex(progress.questionIndex - 1)}
-              >
-                {gt`Back`}
-              </Button>
-            ) : null}
-            {progress.isLastQuestion ? (
-              <Button
-                disabled={busy || !canOperate || !progress.isComplete}
-                onClick={() => void submit()}
-              >
-                {gt`Submit`}
-              </Button>
-            ) : (
-              <Button
-                disabled={busy || !canOperate || !progress.canAdvance}
-                onClick={() => setQuestionIndex(progress.questionIndex + 1)}
-              >
-                {gt`Next`}
-              </Button>
-            )}
-          </div>
-        </div>
+        {footer}
       </PendingUserInputCard>
     </ComposerBanner.Root>
   );

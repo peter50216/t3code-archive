@@ -426,7 +426,7 @@ export const PendingUserInputCard = memo(function PendingUserInputCard({
  * D-22: the question's images as thumbnails, like the images a tool viewed in the timeline.
  * A click opens the chat image viewer with all images of the row.
  */
-function QuestionImages({
+export function QuestionImages({
   images,
   cwd,
   threadRef,

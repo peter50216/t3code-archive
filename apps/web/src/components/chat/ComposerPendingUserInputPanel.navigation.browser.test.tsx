@@ -437,7 +437,7 @@ it.each([
   [["codex"], ["codex-0"], 0],
   [["t3_question", "codex"], ["codex-1"], 1],
 ] as const)(
-  "gives %j a card only for the questions that are not t3_question (D-16)",
+  "separates provider cards from the thread question dock for %j",
   async (entries, cardRequestIds, openQuestionCount) => {
     using _timers = fakeTimers();
     const environmentId = EnvironmentId.make("d16-environment");
@@ -450,11 +450,11 @@ it.each([
 
     expect(requests.pendingUserInputs.map((input) => input.requestId)).toEqual(cardRequestIds);
     expect(requests.activePendingUserInput?.requestId ?? null).toBe(cardRequestIds[0] ?? null);
-    expect(requests.openQuestionCount).toBe(openQuestionCount);
+    expect(requests.openQuestions.length).toBe(openQuestionCount);
   },
 );
 
-it("shows no open-questions count for an archived thread", async () => {
+it("omits dock questions for an archived thread", async () => {
   using _timers = fakeTimers();
   const projection = mixedProjection(ThreadId.make("d16-archived"), ["t3_question", "codex"]);
   await using _screen = await render(
@@ -467,6 +467,6 @@ it("shows no open-questions count for an archived thread", async () => {
     />,
   );
 
-  expect(requests.openQuestionCount).toBe(0);
+  expect(requests.openQuestions.length).toBe(0);
   expect(requests.pendingUserInputs.map((input) => input.requestId)).toEqual(["codex-1"]);
 });

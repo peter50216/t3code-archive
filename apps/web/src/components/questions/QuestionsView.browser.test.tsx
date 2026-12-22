@@ -14,7 +14,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render, type Screen } from "../../../test/render";
-import type { QuestionSource } from "./questions.logic";
+import { ThreadQuestionDock } from "./ThreadQuestionDock";
+import { questionCardPrompt, type QuestionSource } from "./questions.logic";
 import { QuestionsView } from "./QuestionsView";
 
 const RESPOND = "environment-data:commands:thread:respond-to-user-input";
@@ -220,6 +221,51 @@ describe("QuestionsView", () => {
     await screen.rerender(<QuestionsView sources={source} />);
     await expect.element(input).toHaveValue("");
     await expect.element(sqlite).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps a thread chip and note in the inbox and submits only on Enter", async () => {
+    reset();
+    await page.viewport(375, 800);
+    const item = question("dock", "web", 10, { revision: 3 });
+    const dock = () => (
+      <ThreadQuestionDock
+        threadRef={{ environmentId: laptop, threadId: item.threadId }}
+        projectId={item.projectId}
+        prompts={[
+          {
+            ...questionCardPrompt(item),
+            origin: "t3_question",
+            questions: item.questions.map((q) => ({ ...q, multiSelect: false })),
+          },
+        ]}
+      />
+    );
+    await using screen = await render(dock());
+    const sqlite = screen.getByRole("button", { name: /SQLite/ });
+    const input = screen.getByRole("textbox", { name: "Your own answer" });
+    await sqlite.click();
+    await userEvent.fill(input, "Offline");
+    await screen.rerender(<QuestionsView sources={sources(item)} />);
+    await expect.element(sqlite).toHaveAttribute("aria-pressed", "true");
+    await expect.element(input).toHaveValue("Offline");
+    await screen.rerender(dock());
+    expect(state.commands).toEqual([]);
+    await input.click();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(state.commands).toEqual([
+        [
+          RESPOND,
+          "laptop",
+          {
+            threadId: "web",
+            requestId: "dock",
+            answers: { q1: "SQLite\nOffline" },
+            expectedRevision: 3,
+          },
+        ],
+      ]),
+    );
   });
 
   it("submits a typed answer", async () => {

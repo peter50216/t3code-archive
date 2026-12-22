@@ -77,7 +77,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
-import { openQuestionsBannerItem } from "./chat/ComposerOpenQuestionsBanner";
+import { ThreadQuestionDock } from "./questions/ThreadQuestionDock";
 import {
   heldComposerSendBannerItem,
   runningShellCommandsBannerItem,
@@ -1776,7 +1776,7 @@ export default function ChatView(props: ChatViewProps) {
   const {
     pendingApprovals,
     pendingUserInputs,
-    openQuestionCount,
+    openQuestions,
     activePendingApproval,
     activePendingUserInput,
     activePendingIsResponding,
@@ -3275,18 +3275,6 @@ export default function ChatView(props: ChatViewProps) {
       runningShellCommands.length > 0
         ? [runningShellCommandsBannerItem(runningShellCommands, messages)]
         : [];
-    const openQuestionItems =
-      openQuestionCount > 0
-        ? [
-            openQuestionsBannerItem(
-              {
-                count: openQuestionCount,
-                onOpenQuestions: () => void navigate({ to: "/questions" }),
-              },
-              messages,
-            ),
-          ]
-        : [];
     const heldSendItems = composerSendHeld
       ? [
           heldComposerSendBannerItem(
@@ -3305,7 +3293,6 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...runningShellCommandItems,
-        ...openQuestionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
         ...handoffItems,
@@ -3320,7 +3307,6 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...runningShellCommandItems,
-      ...openQuestionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
       ...handoffItems,
@@ -4520,6 +4506,14 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {openQuestions.length > 0 && activeProjectRef && activeThreadRef ? (
+                      <ThreadQuestionDock
+                        key={routeThreadKey}
+                        threadRef={activeThreadRef}
+                        projectId={activeProjectRef.projectId}
+                        prompts={openQuestions}
+                      />
+                    ) : null}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
