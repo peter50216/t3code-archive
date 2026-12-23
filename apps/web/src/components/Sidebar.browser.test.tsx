@@ -179,11 +179,8 @@ it("defaults Staff scope to no projects and saves either all or individual proje
 });
 
 it("orders Staffs and supports settlement on hover and through the context menu", async () => {
+  await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
-  const style = document.createElement("style");
-  style.textContent = appCss;
-  document.head.append(style);
-  stack.defer(() => style.remove());
   const navigate = vi.fn();
   const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   vi.mocked(useOrchestrationCommand).mockReturnValue(command);
@@ -204,6 +201,9 @@ it("orders Staffs and supports settlement on hover and through the context menu"
   const statuses = projectStatuses(chats, {});
   const key = (id: string) => scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(id)));
   statuses.set(key("Done"), { kind: "done", count: 0, activity: 10 });
+  using _chief = vi
+    .spyOn(environmentProjects, "chiefProjectAtom")
+    .mockReturnValue(Atom.make(project(CHIEF_PROJECT_ID)));
   using _staffs = vi
     .spyOn(environmentProjects, "staffProjectsAtom")
     .mockReturnValue(
@@ -218,6 +218,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     );
   await using screen = await render(
     <SidebarProvider>
+      <style>{appCss}</style>
       <SidebarStaffs
         environmentId={environmentId}
         chats={new Map(chats.map((chat) => [key(chat.id), chat]))}
@@ -228,6 +229,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
         canOperate
         navigate={navigate}
       />
+      <StaffDialogHost />
     </SidebarProvider>,
   );
   const rows = () =>
@@ -235,7 +237,24 @@ it("orders Staffs and supports settlement on hover and through the context menu"
       screen.container.querySelectorAll('[data-sidebar="menu-button"]'),
       (row) => row.querySelector("span")?.textContent,
     );
-  expect(rows()).toEqual(["Pending", "Working", "Done", "Idle"]);
+  await expect.element(screen.getByRole("heading", { name: "Staffs" })).not.toBeInTheDocument();
+  const chief = screen.getByRole("button", { name: "Chief" });
+  const create = screen.getByRole("button", { name: "New Staff" });
+  await screen.getByRole("button", { name: /Pending/ }).hover();
+  expect(getComputedStyle(create.element()).pointerEvents).toBe("none");
+  await chief.hover();
+  expect(getComputedStyle(create.element()).pointerEvents).toBe("auto");
+  await create.click();
+  await expect.element(page.getByRole("dialog", { name: "New Staff" })).toBeVisible();
+  expect(navigate).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await chief.click();
+  expect(navigate).toHaveBeenCalledWith(
+    scopeThreadRef(environmentId, ThreadId.make(CHIEF_PROJECT_ID)),
+  );
+  navigate.mockClear();
+  expect(rows()).toEqual(["Chief", "Pending", "Working", "Done", "Idle"]);
   await expect
     .element(screen.getByRole("button", { name: "More actions" }))
     .not.toBeInTheDocument();
@@ -263,7 +282,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     input: { projectId: "Idle", archived: true },
   });
   await screen.getByRole("button", { name: "Show settled Staffs" }).click();
-  expect(rows()).toEqual(["Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
+  expect(rows()).toEqual(["Chief", "Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
   command.mockClear();
   await userEvent.hover(screen.getByText("Settled", { exact: true }));
   await screen.getByRole("button", { name: "Reopen" }).first().click();
