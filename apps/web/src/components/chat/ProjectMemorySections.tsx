@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  CHIEF_PROJECT_ID,
   PROJECT_MEMORY_LIMITS,
+  type ProjectId,
   reportedScheduledRunStatus,
   type ProjectDecision,
   type ProjectLink,
@@ -15,7 +17,7 @@ import { useState, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useClientSettings } from "~/hooks/useSettings";
 import { ensureLocalApi } from "~/localApi";
-import { projectEnvironment } from "~/state/projects";
+import { environmentProjects, projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -117,7 +119,24 @@ function ScheduledChecks({ environmentId, projectId }: ScopedProjectRef) {
   );
 }
 
-type Editor = { kind: "decision"; item?: ProjectDecision } | { kind: "link"; item?: ProjectLink };
+type Editor = { projectId: ProjectId } & (
+  | { kind: "decision"; item?: ProjectDecision }
+  | { kind: "link"; item?: ProjectLink }
+);
+
+function memoryRows<T extends { id: string }>(
+  owners: readonly ProjectId[],
+  items: (owner: ProjectId) => readonly T[] | undefined,
+  identity: (item: T) => string,
+) {
+  const seen = new Set<string>();
+  return owners.flatMap((owner) => {
+    const entries = items(owner) ?? [];
+    const rows = entries.filter((item) => !seen.has(identity(item)));
+    for (const item of rows) seen.add(identity(item));
+    return rows.map((item) => ({ owner, item, key: JSON.stringify([owner, item.id]) }));
+  });
+}
 
 function MemoryEditor({
   editor,
@@ -229,22 +248,38 @@ export function ProjectMemorySections({
 }) {
   const { environmentId, projectId } = project;
   const gt = useGT();
-  const memory = useAtomValue(
+  const overrides = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
-    (config) => config?.settings.projectSettingsOverrides[projectId]?.projectMemory,
+    (config) => config?.settings.projectSettingsOverrides,
   );
-  const links = memory?.links ?? [];
-  const decisions = (memory?.decisions ?? []).toSorted(
-    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+  const scope = useAtomValue(environmentProjects.staffScopedProjectIdsAtom(project));
+  const projects = useAtomValue(environmentProjects.environmentProjectIndexAtom(environmentId));
+  const owners = projectId === CHIEF_PROJECT_ID ? [projectId] : [projectId, ...scope];
+  const memory = overrides?.[projectId]?.projectMemory;
+  const links = memoryRows(
+    owners,
+    (id) => overrides?.[id]?.projectMemory?.links,
+    (item) => item.url,
   );
+  const decisions = memoryRows(
+    owners,
+    (id) => overrides?.[id]?.projectMemory?.decisions,
+    (item) => item.decision,
+  ).sort((a, b) => Date.parse(b.item.createdAt) - Date.parse(a.item.createdAt));
+  const source = (owner: ProjectId) =>
+    owners.length > 1 && (
+      <p dir="auto" className="text-xs font-medium text-muted-foreground">
+        {projects.get(owner)?.title ?? owner}
+      </p>
+    );
   const update = useOrchestrationCommand(projectEnvironment.update);
   const [pending, setPending] = useState(false);
   const [editor, setEditor] = useState<Editor>();
   const [all, setAll] = useState(false);
-  const save = async (projectMemory: ProjectMemoryMutation) => {
+  const save = async (owner: ProjectId, projectMemory: ProjectMemoryMutation) => {
     if (pending || !canOperate) return;
     setPending(true);
-    const result = await update({ environmentId, input: { projectId, projectMemory } });
+    const result = await update({ environmentId, input: { projectId: owner, projectMemory } });
     setPending(false);
     if (result._tag === "Success") setEditor(undefined);
   };
@@ -270,7 +305,7 @@ export function ProjectMemorySections({
             const title = target.kind === "decision" ? target.item.decision : target.item.label;
             const message = gt`Delete "${{ title }}"?`;
             if (await requestConfirmDialog(message, { variant: "destructive" })) {
-              await save({
+              await save(target.projectId, {
                 type: target.kind === "decision" ? "removeDecision" : "removeLink",
                 id: target.item.id,
               });
@@ -283,7 +318,12 @@ export function ProjectMemorySections({
     );
   const cancel = () => setEditor(undefined);
   const form = canOperate && editor && (
-    <MemoryEditor editor={editor} pending={pending} cancel={cancel} save={save} />
+    <MemoryEditor
+      editor={editor}
+      pending={pending}
+      cancel={cancel}
+      save={(change) => save(editor.projectId, change)}
+    />
   );
   const add = (kind: Editor["kind"]) => {
     if (!canOperate) return null;
@@ -296,10 +336,10 @@ export function ProjectMemorySections({
           pending ||
           !!editor ||
           (kind === "decision"
-            ? decisions.length >= PROJECT_MEMORY_LIMITS.decisions
-            : links.length >= PROJECT_MEMORY_LIMITS.links)
+            ? (memory?.decisions.length ?? 0) >= PROJECT_MEMORY_LIMITS.decisions
+            : (memory?.links.length ?? 0) >= PROJECT_MEMORY_LIMITS.links)
         }
-        onClick={() => setEditor({ kind })}
+        onClick={() => setEditor({ kind, projectId })}
       >
         <PlusIcon />
         {kind === "decision" ? gt`Add decision` : gt`Add link`}
@@ -314,12 +354,18 @@ export function ProjectMemorySections({
         count={decisions.length}
         onCollapse={editor?.kind === "decision" ? cancel : undefined}
       >
-        {(all ? decisions : decisions.slice(0, 3)).map((item) =>
-          editor?.kind === "decision" && editor.item?.id === item.id ? (
-            <div key={item.id}>{form}</div>
+        {(all ? decisions : decisions.slice(0, 3)).map(({ owner, item, key }) =>
+          editor?.kind === "decision" &&
+          editor.projectId === owner &&
+          editor.item?.id === item.id ? (
+            <div key={key}>
+              {source(owner)}
+              {form}
+            </div>
           ) : (
-            <div key={item.id} className="flex items-start gap-1">
+            <div key={key} className="flex items-start gap-1">
               <div className="min-w-0 flex-1">
+                {source(owner)}
                 <p dir="auto">{item.decision}</p>
                 {item.rationale && (
                   <p dir="auto" className="text-xs text-muted-foreground">
@@ -339,7 +385,7 @@ export function ProjectMemorySections({
                   >{gt`Source thread`}</Link>
                 )}
               </div>
-              {actions({ kind: "decision", item })}
+              {actions({ kind: "decision", item, projectId: owner })}
             </div>
           ),
         )}
@@ -360,12 +406,16 @@ export function ProjectMemorySections({
         count={links.length}
         onCollapse={editor?.kind === "link" ? cancel : undefined}
       >
-        {links.map((item) =>
-          editor?.kind === "link" && editor.item?.id === item.id ? (
-            <div key={item.id}>{form}</div>
+        {links.map(({ owner, item, key }) =>
+          editor?.kind === "link" && editor.projectId === owner && editor.item?.id === item.id ? (
+            <div key={key}>
+              {source(owner)}
+              {form}
+            </div>
           ) : (
-            <div key={item.id} className="flex items-start gap-1">
+            <div key={key} className="flex items-start gap-1">
               <div className="min-w-0 flex-1">
+                {source(owner)}
                 <a
                   className="text-primary hover:underline"
                   href={item.url}
@@ -385,7 +435,7 @@ export function ProjectMemorySections({
                   </p>
                 )}
               </div>
-              {actions({ kind: "link", item })}
+              {actions({ kind: "link", item, projectId: owner })}
             </div>
           ),
         )}

@@ -157,10 +157,10 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...projectWithRoles,
   description:
-    "Update one project's settings. Omitted fields and roles stay unchanged. Give each role an ordered model list. Set a role or projectRoleModels to null to restore inheritance. Use projectMemory to add, replace or remove one item. Read its id with t3_project_read.",
+    "Update a project (default: calling thread's project). Omitted fields stay unchanged. Give each role an ordered model list. Set a role or projectRoleModels to null to inherit. Add, replace or remove one projectMemory item. Get ids via t3_project_read.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
-    projectId: ProjectId,
+    projectId: Schema.optionalKey(ProjectId),
     ...ProjectUpdatePayload.fields,
     projectRoleModels: projectRoleModelsPatch(OrchestratorMcpModelSelection),
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),

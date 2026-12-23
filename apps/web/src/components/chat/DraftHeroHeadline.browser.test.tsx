@@ -394,3 +394,116 @@ it("opens the project chat without a turn and pins an existing conversation with
   expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
   expect(store.getComposerDraft(draftId)?.prompt).toBe("A separate draft");
 });
+
+it.each([true, false])(
+  "keeps Staff memory actions with their owner (explicit scope: %s)",
+  async (scoped) => {
+    const staff = ProjectId.make("t3:staff:events");
+    const chat = { ...threadWithHistory("Events", 1), projectId: staff, projectChat: {} };
+    const venue = { id: "venue", decision: "Use room B", createdAt: "2026-01-01T00:00:00.000Z" };
+    const guide = { id: "guide", label: "Staff guide", url: "https://example.org/guide" };
+    using _environment = installFakeEnvironment([chat], {
+      acceptCommands: true,
+      extraProjects: [{ id: staff, title: "Events" }],
+      settings: {
+        projectSettingsOverrides: {
+          [staff]: {
+            scopedProjectIds: scoped ? [PROJECT_ID] : [],
+            projectMemory: { decisions: [venue], links: [guide] },
+          },
+          [PROJECT_ID]: {
+            projectMemory: {
+              decisions: [
+                { ...venue, id: "copy", rationale: "Duplicate" },
+                { ...venue, decision: "Bring chairs" },
+              ],
+              links: [
+                { ...guide, id: "copy", label: "Duplicate" },
+                { ...guide, label: "Map", url: "https://example.org/map" },
+              ],
+            },
+          },
+        },
+      },
+    });
+    using _checks = answerRpc(WS_METHODS.scheduledTasksSubscribe, () => Stream.never);
+    const mutate = vi.fn(() => Effect.void);
+    using _mutations = answerRpc(WS_METHODS.projectsMutate, mutate);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restore = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1400, 920);
+    const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(ENVIRONMENT_ID, chat.id)),
+    });
+    const panel = page.getByRole("complementary", { name: "Coordinator" });
+    const button = (name: string) => panel.getByRole("button", { name, exact: true });
+    await panel.getByRole("button", { name: scoped ? /Decisions.*2/ : /Decisions.*1/ }).click();
+    await panel.getByRole("button", { name: scoped ? /Links.*2/ : /Links.*1/ }).click();
+    await expect.element(panel.getByText("Use room B")).toBeVisible();
+    await expect.element(panel.getByText("Staff guide")).toBeVisible();
+    await expect.element(panel.getByText("Duplicate")).not.toBeInTheDocument();
+    if (!scoped) return;
+    await expect.element(panel.getByText("Bring chairs")).toBeVisible();
+    await expect.element(panel.getByText("Map", { exact: true })).toBeVisible();
+    expect(panel.getByText("Bring chairs").element().parentElement?.textContent).toContain(
+      "render",
+    );
+    expect(panel.getByText("Staff guide").element().parentElement?.textContent).toContain("Events");
+    await button("Edit").nth(1).click();
+    const field = panel.getByRole("textbox", { name: "Decision" });
+    await expect.element(field).toHaveValue("Bring chairs");
+    await field.fill("Bring tables");
+    await button("Save").click();
+    await vi.waitFor(() =>
+      expect(mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: PROJECT_ID,
+          projectMemory: { type: "updateDecision", id: "venue", decision: "Bring tables" },
+        }),
+      ),
+    );
+    await button("Delete").last().click();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: PROJECT_ID,
+          projectMemory: { type: "removeLink", id: "guide" },
+        }),
+      ),
+    );
+    await button("Add decision").click();
+    await field.fill("Book lunch");
+    await button("Save").click();
+    await vi.waitFor(() =>
+      expect(mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: staff,
+          projectMemory: { type: "addDecision", decision: "Book lunch" },
+        }),
+      ),
+    );
+    await button("Add link").click();
+    await panel.getByRole("textbox", { name: "Label" }).fill("Menu");
+    await panel.getByRole("textbox", { name: "URL" }).fill("https://example.org/menu");
+    await button("Save").click();
+    await vi.waitFor(() =>
+      expect(mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: staff,
+          projectMemory: { type: "addLink", label: "Menu", url: "https://example.org/menu" },
+        }),
+      ),
+    );
+  },
+);
