@@ -690,6 +690,16 @@ it.effect(
           case "t3_project_list":
             return Effect.succeed({ structuredContent: { projects, nextCursor: null } });
           case "t3_thread_launch":
+            assert.deepStrictEqual(
+              args.workspaceStrategy,
+              args.projectId === "current-project"
+                ? {
+                    type: "existing_worktree",
+                    worktreePath: path.join(cwd, "daily"),
+                    branch: "worker",
+                  }
+                : undefined,
+            );
             return Effect.succeed({
               structuredContent: { threadId, projectId: args.projectId, runId: null },
             });
@@ -722,6 +732,7 @@ it.effect(
           "start",
           identifier,
           "Inspect this project",
+          ...(identifier === "." ? ["--existing-worktree", "./daily", "--branch", "worker"] : []),
           "--json",
           "--base-dir",
           baseDir,
@@ -736,6 +747,17 @@ it.effect(
           identifier,
         );
       }
+
+      const conflict = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
+        "start",
+        ".",
+        "Inspect",
+        "--existing-worktree",
+        "./daily",
+        "--worktree",
+        "main",
+      ]).pipe(Effect.flip);
+      assert.match(conflict.message, /--worktree.*--existing-worktree/);
 
       const outsideError = yield* Command.runWith(threadCommand, { version: "0.0.0" })([
         "start",

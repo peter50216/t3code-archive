@@ -137,6 +137,11 @@ it.effect(
       yield* runCli(["project", "rename", workspaceRoot, "Beta", "--base-dir", baseDir]);
       assert.equal((yield* readProjects(baseDir)).projects[0]?.title, "Beta");
 
+      yield* runCli(["project", "archive", workspaceRoot, "--json", "--base-dir", baseDir]);
+      assert.ok((yield* readProjects(baseDir)).projects[0]?.archivedAt);
+      yield* runCli(["project", "unarchive", added!.id, "--base-dir", baseDir]);
+      assert.equal((yield* readProjects(baseDir)).projects[0]?.archivedAt, null);
+
       yield* runCli(["project", "remove", added?.id ?? "", "--base-dir", baseDir]);
       assert.deepEqual((yield* readProjects(baseDir)).projects, []);
 

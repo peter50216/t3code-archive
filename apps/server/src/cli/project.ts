@@ -405,7 +405,7 @@ const findActiveProjectTarget = Effect.fn("findActiveProjectTarget")(function* (
 });
 
 const runProjectMutation = Effect.fn("runProjectMutation")(function* (
-  flags: CliAuthLocationFlags,
+  flags: CliAuthLocationFlags & { readonly json?: boolean },
   run: (input: {
     readonly snapshot: ProjectSnapshot;
     readonly dispatch: (
@@ -422,8 +422,8 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
   >,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel);
-  const minimumLogLevel = config.logLevel;
+  const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json === true });
+  const minimumLogLevel = flags.json ? "Error" : config.logLevel;
 
   return yield* Effect.gen(function* () {
     const output = yield* RunningServer.changeState({
@@ -460,6 +460,7 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
     yield* Console.log(output);
   }).pipe(
     Effect.scoped,
+    Effect.provideService(References.MinimumLogLevel, minimumLogLevel),
     Effect.provide(
       Layer.mergeAll(EnvironmentAuth.layerRuntime, WorkspacePaths.layer).pipe(
         Layer.provideMerge(ServerConfig.layer(config)),
@@ -690,7 +691,50 @@ const projectRenameCommand = Command.make("rename", {
   ),
 );
 
+const encodeArchiveResult = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Struct({ projectId: ProjectId, archived: Schema.Boolean })),
+);
+
+const projectArchiveCommand = (name: "archive" | "unarchive") =>
+  Command.make(name, {
+    ...projectLocationFlags,
+    project: Argument.String("project").pipe(
+      Argument.withDescription("Project id or workspace root."),
+    ),
+    json: Flag.Boolean("json").pipe(
+      Flag.withDescription("Print the result as JSON."),
+      Flag.withDefault(false),
+    ),
+  }).pipe(
+    Command.withDescription(
+      name === "archive" ? "Archive a project." : "Restore an archived project.",
+    ),
+    Command.withHandler((flags) =>
+      runProjectMutation(flags, ({ snapshot, dispatch }) =>
+        Effect.gen(function* () {
+          const project = yield* findActiveProjectTarget({ snapshot, identifier: flags.project });
+          const archived = name === "archive";
+          yield* dispatch({
+            type: "project.update",
+            commandId: CommandId.make(yield* projectCommandUuid),
+            projectId: project.id,
+            archived,
+          });
+          return flags.json
+            ? encodeArchiveResult({ projectId: project.id, archived })
+            : `${archived ? "Archived" : "Unarchived"} project ${project.id} (${project.title}).`;
+        }),
+      ),
+    ),
+  );
+
 export const projectCommand = Command.make("project").pipe(
   Command.withDescription("Manage projects."),
-  Command.withSubcommands([projectAddCommand, projectRemoveCommand, projectRenameCommand]),
+  Command.withSubcommands([
+    projectAddCommand,
+    projectRemoveCommand,
+    projectRenameCommand,
+    projectArchiveCommand("archive"),
+    projectArchiveCommand("unarchive"),
+  ]),
 );

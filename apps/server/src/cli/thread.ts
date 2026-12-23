@@ -950,22 +950,40 @@ const launchTitle = (title: Option.Option<string>, message: string) =>
     }),
   });
 
-const launchWorkspaceStrategy = (input: {
+const launchWorkspaceStrategy = Effect.fn("cli.thread.launchWorkspaceStrategy")(function* (input: {
   readonly worktree: Option.Option<string>;
+  readonly existingWorktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
-}) =>
-  Option.match(input.worktree, {
-    onNone: () =>
-      Option.isSome(input.branch)
-        ? Effect.fail(new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." }))
-        : Effect.void,
-    onSome: (baseRef) =>
-      Effect.succeed({
-        type: "worktree" as const,
-        baseRef,
-        ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
-      }),
-  });
+}) {
+  const branch = Option.isSome(input.branch) ? { branch: input.branch.value } : {};
+  if (Option.isSome(input.existingWorktree)) {
+    if (Option.isSome(input.worktree)) {
+      return yield* new ThreadUsageError({
+        detail: "Use either --worktree or --existing-worktree, not both.",
+      });
+    }
+    const path = yield* Path.Path;
+    const folder = yield* expandHomePath(input.existingWorktree.value);
+    if (!folder.trim() || folder !== folder.trimEnd()) {
+      return yield* new ThreadUsageError({
+        detail: "--existing-worktree needs a path without trailing whitespace.",
+      });
+    }
+    return {
+      type: "existing_worktree" as const,
+      worktreePath: path.resolve(yield* HostProcess.WorkingDirectory, folder),
+      ...branch,
+    };
+  }
+  if (Option.isSome(input.worktree)) {
+    return { type: "worktree" as const, baseRef: input.worktree.value, ...branch };
+  }
+  if (Option.isSome(input.branch)) {
+    return yield* new ThreadUsageError({
+      detail: "--branch needs --worktree or --existing-worktree.",
+    });
+  }
+});
 
 /**
  * Options are model specific, so they need an explicit model. `true` and
@@ -1137,8 +1155,14 @@ const threadStartCommand = Command.make("start", {
     ),
     Flag.optional,
   ),
+  existingWorktree: Flag.String("existing-worktree").pipe(
+    Flag.withDescription("Run in an existing Git worktree or jj workspace of this project."),
+    Flag.optional,
+  ),
   branch: Flag.String("branch").pipe(
-    Flag.withDescription("Branch name for the new worktree."),
+    Flag.withDescription(
+      "Name the new branch or record the branch of an existing workspace without switching it.",
+    ),
     Flag.optional,
   ),
   outputSchema: outputSchemaFlag,
@@ -1148,9 +1172,9 @@ const threadStartCommand = Command.make("start", {
   Command.withDescription("Start a thread in a project and print its id."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      const workspaceStrategy = yield* launchWorkspaceStrategy(flags);
       const message = yield* readMessageArgument(flags.message);
       const output = yield* readOutputSchema(flags.outputSchema);
-      const workspaceStrategy = yield* launchWorkspaceStrategy(flags);
       const modelSelection = yield* launchModelSelection(flags);
       const launch = launchTitle(flags.title, message);
       const title = yield* decodeTitle(launch.title).pipe(

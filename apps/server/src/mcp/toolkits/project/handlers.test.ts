@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- a directory junction needs no privilege on Windows.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -40,6 +41,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
+import * as JjProcess from "../../../vcs/JjProcess.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -743,6 +745,56 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
       expect(ids[3]).not.toEqual(ids[4]);
     }),
   ),
+);
+
+const installedJj = JjProcess.parseJjVersion(
+  NodeChildProcess.spawnSync("jj", ["--version"], { encoding: "utf8" }).stdout ?? "",
+);
+it.live.skipIf(!installedJj || !JjProcess.isSupportedJjVersion(installedJj, [0, 47]))(
+  "a launch accepts a registered jj workspace without a Git link and rejects a copied workspace",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-launch-jj-" }),
+      );
+      const workspace = path.join(repo, ".workspaces", "daily");
+      const copy = path.join(repo, ".workspaces", "copy");
+      const colocated = path.join(repo, ".workspaces", "colocated");
+      const jj = (...args: string[]) =>
+        NodeChildProcess.execFileSync("jj", args, {
+          cwd: repo,
+          stdio: "pipe",
+          env: { ...process.env, JJ_USER: "t", JJ_EMAIL: "t@t" },
+        });
+      jj("git", "init", "--colocate");
+      yield* fs.makeDirectory(path.dirname(workspace));
+      jj("workspace", "add", "--colocate", colocated);
+      jj("workspace", "add", "--no-colocate", workspace);
+      yield* fs.copy(workspace, copy);
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched,
+        workspaceRoot: repo,
+      });
+      const launch = (worktreePath: string) =>
+        call("t3_thread_launch", {
+          title: "Daily",
+          projectId,
+          workspaceStrategy: { type: "existing_worktree", worktreePath },
+        });
+      expect((yield* launch(colocated)).at(-1)?.result).toMatchObject({ projectId });
+      expect((yield* launch(workspace)).at(-1)?.result).toMatchObject({ projectId });
+      expect((yield* launch(copy)).at(-1)?.result).toMatchObject({ code: "invalid_request" });
+      yield* fs.writeFileString(path.join(workspace, ".jj", "repo"), copy);
+      expect((yield* launch(workspace)).at(-1)?.result).toMatchObject({ code: "invalid_request" });
+      expect(launched.map((entry) => entry.workspaceStrategy)).toEqual([
+        { type: "existing_worktree", worktreePath: colocated },
+        { type: "existing_worktree", worktreePath: workspace },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>

@@ -73,6 +73,7 @@ import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
+import * as JjProcess from "../src/vcs/JjProcess.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../src/vcs/VcsProjectConfig.ts";
 import * as LayoutCommandApprovals from "../src/workspace/LayoutCommandApprovals.ts";
@@ -115,9 +116,11 @@ const layerFoundation = Layer.mergeAll(
   Scheduler.layer,
 );
 
-const layerVcsBase = Layer.mergeAll(GitVcsDriver.layer, VcsDriverRegistry.layer).pipe(
-  Layer.provideMerge(layerFoundation),
-);
+const layerVcsBase = Layer.mergeAll(
+  GitVcsDriver.layer,
+  JjProcess.layer,
+  VcsDriverRegistry.layer,
+).pipe(Layer.provideMerge(layerFoundation));
 
 const layerSourceControlDrivers = SourceControlBuiltInDrivers.layer.pipe(
   Layer.provideMerge(layerVcsBase),

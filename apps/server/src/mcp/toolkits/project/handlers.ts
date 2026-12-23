@@ -22,6 +22,7 @@ import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import {
@@ -41,6 +42,7 @@ import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import * as JjProcess from "../../../vcs/JjProcess.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -124,10 +126,41 @@ function worktreeCheckHint(
   }`;
 }
 
-/**
- * Require project worktrees so launches cannot target arbitrary host directories. Returns the
- * path Git registered, so the thread stays bound to that worktree.
- */
+// A jj workspace without a Git worktree is absent from Git's registry.
+// Ask the project for its registered roots before reading any workspace metadata.
+const isProjectJjWorkspace = Effect.fn("mcp.isProjectJjWorkspace")(
+  function* (workspaceRoot: string, requested: string) {
+    const jj = yield* JjProcess.JjProcess;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const result = yield* jj.run({
+      operation: "mcp.listProjectWorkspaces",
+      cwd: workspaceRoot,
+      ignoreWorkingCopy: true,
+      args: ["workspace", "list", "-T", 'self.root() ++ "\\0"'],
+    });
+    if (result.stdoutTruncated) return false;
+    for (const root of result.stdout.split("\0")) {
+      if (!root || (yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => null))) !== requested)
+        continue;
+      const directory = path.join(requested, ".jj");
+      const marker = path.join(directory, "repo");
+      if (
+        (yield* fs.lstat(directory)).type !== "Directory" ||
+        (yield* fs.lstat(marker)).type !== "File"
+      )
+        return false;
+      const store = path.resolve(directory, yield* fs.readFileString(marker));
+      return (
+        (yield* fs.realPath(store)) ===
+        (yield* fs.realPath(path.join(workspaceRoot, ".jj", "repo")))
+      );
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
   workspaceRoot: string,
   worktreePath: string,
@@ -142,10 +175,11 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
   for (const candidate of registered) {
     if (requested !== null && (yield* real(candidate)) === requested) return candidate;
   }
+  if (requested !== null && (yield* isProjectJjWorkspace(workspaceRoot, requested)))
+    return requested;
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",
-    message:
-      "worktreePath must be one of the project's git worktrees. t3_worktree_list shows them.",
+    message: "worktreePath must be a registered Git worktree or jj workspace of this project.",
   });
 });
 
