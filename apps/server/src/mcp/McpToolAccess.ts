@@ -368,6 +368,7 @@ export const writesEnvironment = <P, A, E, R, S = never>(
   handle: (
     params: P,
     check: Effect.Effect<Caller, OrchestratorMcpFailure, CheckServices | S>,
+    caller: Caller,
   ) => Effect.Effect<A, E, R>,
   options?: {
     /**
@@ -412,7 +413,7 @@ export const writesEnvironment = <P, A, E, R, S = never>(
   return declare(
     (params: P) => {
       const authorize = check(params);
-      return authorize.pipe(Effect.flatMap(() => handle(params, authorize)));
+      return authorize.pipe(Effect.flatMap((caller) => handle(params, authorize, caller)));
     },
     // Linked work never reaches a link at all; that is checked as the call goes.
     () =>

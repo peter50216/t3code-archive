@@ -61,6 +61,7 @@ const isProjectUpdate = Schema.is(ProjectToolkit.tools.t3_project_update.paramet
 const environmentId = EnvironmentId.make("environment");
 
 const clientLaunchHarness = (input: {
+  readonly seededProjectId?: ProjectId;
   readonly runtimeModeCeiling: RuntimeMode | "read-only";
   readonly projectChatPrimaryModel?: ModelSelection;
   readonly pullRequests?: boolean;
@@ -85,7 +86,7 @@ const clientLaunchHarness = (input: {
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
-  const projectId = ProjectId.make("project:client-target");
+  const projectId = input.seededProjectId ?? ProjectId.make("project:client-target");
   const modelSelection = {
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "claude-opus",
@@ -1189,6 +1190,31 @@ it.effect("allows a Staff to edit memory only for explicitly scoped projects out
   ),
 );
 
+it.effect("defaults a Staff memory write to the calling Staff", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("t3:staff:lead");
+      const { call } = yield* clientLaunchHarness({
+        seededProjectId: projectId,
+        runtimeModeCeiling: "auto",
+        launched: [],
+        callerThread: {
+          ...liveThreadShell(ThreadId.make("thread:staff"), { runtimeMode: "auto" }),
+          projectId,
+          projectChat: {},
+        },
+        staffScope: [ProjectId.make("project:other")],
+      });
+      const projectMemory = { type: "addDecision", decision: "Meet on Saturdays" } as const;
+      const saved = yield* call("t3_project_update", { projectMemory });
+      expect(saved.at(-1)?.result).toMatchObject({
+        id: projectId,
+        projectMemory: { decisions: [{ decision: projectMemory.decision }] },
+      });
+    }),
+  ),
+);
+
 it.effect.each(["auto", "auto-accept-edits"] as const)(
   "an %s coordinator can change only its own project memory",
   (runtimeMode) =>
@@ -1267,6 +1293,10 @@ it.effect("project memory edits preserve role overrides and other records", () =
           Effect.flatMap((reply) => readProjectMemory(reply.at(-1)?.result)),
           Effect.map((reply) => reply.projectMemory),
         );
+      const missing = yield* call("t3_project_update", {
+        projectMemory: { type: "addDecision", decision: "Use SQLite" },
+      });
+      expect(missing.at(-1)?.result).toMatchObject({ code: "target_required" });
       const added = yield* edit({
         type: "addDecision",
         decision: "Use SQLite",

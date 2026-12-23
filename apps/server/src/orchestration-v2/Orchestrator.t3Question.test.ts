@@ -518,6 +518,7 @@ it.effect("Chief prefers Staffs and limits direct delegation to lightweight task
       "Never inspect files or run shell commands",
       "Prefer delegation to a Staff",
       "addDecision",
+      "Omit projectId",
       "t3_project_list",
       "t3_project_chat_ensure",
       "t3_staff_create",
@@ -1679,6 +1680,7 @@ it.effect.each([false, true])(
         assert.include(input, "Venue shortlist");
         assert.include(input, "Room B on Saturday");
         assert.include(input, '"projectId":"project:venues"');
+        assert.include(input, "Omit projectId");
         assert.notInclude(input, "End of report.");
         assert.include(input, "Bring the projector.");
         assert.include(input, '"old":true');

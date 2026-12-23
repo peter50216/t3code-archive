@@ -1131,11 +1131,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     { linkedCallers: "allowed" },
   ),
   t3_project_update: McpToolAccess.writesEnvironment(
-    (input) =>
+    (input, _check, context) =>
       Effect.gen(function* () {
+        const projectId = yield* resolveProjectId(context, input.projectId);
         const projects = yield* Project.ProjectService;
         const updated = yield* projects
-          .update({ ...input, commandId: yield* newCommandId() })
+          .update({ ...input, projectId, commandId: yield* newCommandId() })
           .pipe(Effect.mapError(projectFailure));
         return yield* projectWithRoles(updated);
       }),
@@ -1145,7 +1146,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         callerProject,
       ) => {
         if (!projectMemory || Object.keys(settings).length) return Effect.succeed(false);
-        if (projectId === callerProject) return Effect.succeed(true);
+        if (projectId === undefined || projectId === callerProject) return Effect.succeed(true);
         if (
           !isStaffProjectId(callerProject) ||
           callerProject === CHIEF_PROJECT_ID ||
