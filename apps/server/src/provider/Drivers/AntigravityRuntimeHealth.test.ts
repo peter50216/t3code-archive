@@ -1,3 +1,4 @@
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -29,6 +30,7 @@ const dependencies = ServerConfig.layerTest(process.cwd(), {
       Layer.provide(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
     ),
   ),
+  Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(
     Layer.succeed(

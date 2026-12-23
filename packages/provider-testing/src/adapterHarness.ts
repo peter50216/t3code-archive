@@ -312,6 +312,7 @@ export interface AdapterHarness {
   readonly defaultRuntimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly ensureThread: (options?: {
     readonly threadId?: ThreadId;
+    readonly projectId?: ProjectId;
     readonly title?: string;
     readonly modelSelection?: ModelSelection;
     readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
@@ -695,6 +696,7 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
       };
 
       const thread = appThread({
+        ...(threadOptions.projectId === undefined ? {} : { projectId: threadOptions.projectId }),
         threadId,
         modelSelection,
         now,

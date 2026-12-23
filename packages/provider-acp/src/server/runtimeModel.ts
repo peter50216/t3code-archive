@@ -50,6 +50,7 @@ export interface AcpToolCallState {
    * It only grows: `data.locations` is what the tool card shows and a later update replaces it.
    */
   readonly changedPaths?: AcpChangedPaths;
+  readonly hasNonEditChange?: true;
   /** Full verbatim command kept in memory for ID-only approval cards while `data.rawInput` stays bounded. */
   readonly approvalCommand?: string;
 }
@@ -775,6 +776,14 @@ function canonicalItemTypeFromAcpToolKind(kind: string | undefined): ToolLifecyc
 
 const TOOL_FALLBACK_SUMMARY = "Tool";
 
+export function hasNonEditChange(part: EffectAcpSchema.ToolCallContent) {
+  return (
+    part.type === "diff" &&
+    "changes" in part &&
+    part.changes.some(({ operation }) => operation !== "modify" && operation !== "add")
+  );
+}
+
 function makeToolCallState(
   input: {
     readonly toolCallId: string;
@@ -880,6 +889,7 @@ function makeToolCallState(
     ...(command ? { command } : {}),
     ...(presentation?.detail ? { detail: presentation.detail } : {}),
     data,
+    ...(input.content?.some(hasNonEditChange) ? { hasNonEditChange: true } : {}),
     ...changedPathsField(acpChangedPathsOfToolCall(input)),
   };
 }
@@ -936,6 +946,7 @@ export function mergeToolCallState(
     ...(detail ? { detail } : {}),
     ...(approvalCommand ? { approvalCommand } : {}),
     data,
+    ...(previous?.hasNonEditChange || next.hasNonEditChange ? { hasNonEditChange: true } : {}),
     ...changedPathsField(mergeAcpChangedPaths(previous?.changedPaths, next.changedPaths)),
   };
 }

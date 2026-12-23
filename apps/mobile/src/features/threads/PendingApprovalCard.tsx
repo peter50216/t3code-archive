@@ -11,7 +11,7 @@ import {
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
-  PROJECT_APPROVAL_LABEL,
+  approvalOptionLabel,
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -136,7 +136,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
           .map((option) => (
             <Button
               key={option.decision}
-              label={option.scope === "project" ? m(PROJECT_APPROVAL_LABEL) : option.label}
+              label={approvalOptionLabel(option, m)}
               tone={
                 option.decision === "accept"
                   ? "primary"

@@ -27,6 +27,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentQueryAtomFamily,
 } from "./runtime.ts";
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -241,6 +242,18 @@ export function createProjectEnvironmentAtoms<R, E>(
     createStaff: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:create-staff",
       tag: WS_METHODS.projectsCreateStaff,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    listAntigravityGrants: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:projects:list-antigravity-grants",
+      execute: (input: { readonly projectId: ProjectId }) =>
+        requestGuarded(WS_METHODS.projectsListAntigravityGrants, input),
+      staleTimeMs: 0,
+    }),
+    revokeAntigravityGrants: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:revoke-antigravity-grants",
+      tag: WS_METHODS.projectsRevokeAntigravityGrants,
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),

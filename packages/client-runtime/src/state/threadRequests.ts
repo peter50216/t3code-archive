@@ -292,7 +292,17 @@ export function approvalTextParts(
 }
 
 export const PUSH_HOOKS_APPROVAL_LABEL = msg("Push hooks approval");
-export const PROJECT_APPROVAL_LABEL = msg("Always allow in this project");
+export function approvalOptionLabel(option: ProviderApprovalOption, resolve: M): string {
+  if (option.scope === "project") {
+    return option.label === "Allow for this project"
+      ? resolve(msg("Allow for this project"))
+      : resolve(msg("Always allow in this project"));
+  }
+  if (option.decision === "acceptForSession" && option.label === "Allow for this thread") {
+    return resolve(msg("Allow for this thread"));
+  }
+  return option.label;
+}
 export const PUSH_HOOKS_APPROVAL_QUESTION = msg("Run this repository's push hooks?");
 
 export interface ApprovalDetailRow {

@@ -217,6 +217,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsSearchEntries]: "workspace",
   [WS_METHODS.projectsWriteFile]: "workspace",
   [WS_METHODS.projectsCreateStaff]: "orchestration",
+  [WS_METHODS.projectsListAntigravityGrants]: "orchestration",
+  [WS_METHODS.projectsRevokeAntigravityGrants]: "orchestration",
   [WS_METHODS.projectsUpdateStaffScope]: "orchestration",
   [WS_METHODS.projectsEnsureScratch]: "orchestration",
   [WS_METHODS.projectsCreateNew]: "orchestration",

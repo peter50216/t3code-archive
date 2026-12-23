@@ -39,7 +39,7 @@ function acpPathIsWithinRoot(path: string, root: string): boolean {
 }
 
 // Canonicalize existing ancestors for symlink-aware checks of new paths; fail closed on errors.
-function acpCanonicalPathForContainment(path: string): string | undefined {
+export function acpCanonicalPathForContainment(path: string): string | undefined {
   // realpath must resolve symlinks before ..; lexical normalization can hide traversal.
   let candidate = path;
   const missingSuffix: Array<string> = [];

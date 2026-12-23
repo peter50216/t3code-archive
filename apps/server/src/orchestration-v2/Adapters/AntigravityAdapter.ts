@@ -20,6 +20,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import type { makeAntigravityGrants } from "../../provider/acp/AntigravityGrants.ts";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
@@ -49,6 +50,7 @@ import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityCli
 import { antigravitySessionBelongsToOtherWorkspace } from "../../provider/acp/AntigravitySessionFiles.ts";
 import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
 import {
+  antigravityPermissionGrant,
   antigravityApprovalOptions,
   antigravityApprovalPresentation,
   antigravityChildToolSessionId,
@@ -126,6 +128,7 @@ function subagentModelSelection(
 }
 
 export interface AntigravityAdapterOptions {
+  readonly grants?: Effect.Success<ReturnType<typeof makeAntigravityGrants>>;
   readonly instanceId: ProviderInstanceId;
   readonly selfInvocation: SelfInvocation;
   readonly makeRuntime: (
@@ -477,6 +480,18 @@ export function makeAntigravityAcpAdapterFlavor(
         }),
     },
     permissionDisposition: antigravityPermissionDisposition,
+    permissionGrant: (request, { projectId, id }, tracked) => {
+      const grant = antigravityPermissionGrant(request, tracked);
+      if (!grant || !options.grants) return undefined;
+      return {
+        ...grant,
+        key: JSON.stringify([projectId, id, request.sessionId, grant.key]),
+        hasProjectGrant: options.grants
+          .has(projectId, grant.key)
+          .pipe(Effect.orElseSucceed(() => false)),
+        rememberProject: Effect.isSuccess(options.grants.remember(projectId, grant.key)),
+      };
+    },
     approvalOptions: antigravityApprovalOptions,
     approvalPresentation: antigravityApprovalPresentation,
     extractPermissionQuestion: (request) => {

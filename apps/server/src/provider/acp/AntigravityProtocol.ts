@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Permission keys use the server platform's path rules.
+import * as NodePath from "node:path";
 import type {
   ProviderApprovalOption,
   ProviderUserInputAnswers,
@@ -17,6 +19,7 @@ import * as AcpWireSchema from "effect-acp/schema-v1";
 
 import {
   ACP_RAW_INPUT_PATH_KEYS,
+  acpCanonicalPathForContainment,
   acpChangedPathsOfToolCall,
 } from "@t3tools/provider-acp/server/clientPolicy";
 import type {
@@ -28,6 +31,7 @@ import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationFo
 import {
   extractMcpToolCallIdentity,
   extractPermissionFilePaths,
+  hasNonEditChange,
   type AcpPermissionRequest,
   type AcpToolCallState,
 } from "@t3tools/provider-acp/server/runtimeModel";
@@ -116,6 +120,7 @@ function antigravitySecurityWarning(option: EffectAcpSchema.PermissionOption): s
 
 export function antigravityApprovalOptions(
   request: EffectAcpSchema.RequestPermissionRequest,
+  remember = false,
 ): ReadonlyArray<ProviderApprovalOption> {
   if (isAntigravityUserInputRequest(request)) return [];
   const options: ProviderApprovalOption[] = [];
@@ -126,14 +131,16 @@ export function antigravityApprovalOptions(
     options.push({ decision: "accept", label: "Allow once" });
   }
   const always = optionWithKind("allow_always");
-  if (always) {
-    const warning = antigravitySecurityWarning(always);
+  if (always || remember) {
+    const warning = always && antigravitySecurityWarning(always);
     options.push({
       decision: "acceptForSession",
       label: "Allow for this thread",
       ...(warning ? { warning } : {}),
     });
   }
+  if (remember)
+    options.push({ decision: "acceptAlways", scope: "project", label: "Allow for this project" });
   if (optionWithKind("reject_once")) {
     options.push({ decision: "decline", label: "Deny" });
   }
@@ -1034,6 +1041,157 @@ const ANTIGRAVITY_READ_PATH_KEYS = [
   "File",
   "DirectoryPath",
 ] as const;
+
+function absoluteGrantPath(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !NodePath.isAbsolute(value) ||
+    /[*?]/.test(value) ||
+    value.includes("\0") ||
+    (NodePath.sep === "/" ? value.split("/") : value.split(/[\\/]/)).includes("..") ||
+    value.includes(TOOL_TEXT_TRUNCATED)
+  )
+    return undefined;
+  return NodePath.resolve(value);
+}
+
+const cwdKeys = ["Cwd", "cwd", "WorkingDirectory", "working_dir", "workingDir"];
+const bypassKeys = ["BypassSandbox", "bypassSandbox", "bypass_sandbox"];
+const fileKeys = [
+  "TargetFile",
+  "target_file",
+  "AbsolutePath",
+  "absolute_path",
+  "File",
+  "Path",
+  ...ACP_RAW_INPUT_PATH_KEYS,
+];
+const commandFields = new Set([
+  ...ANTIGRAVITY_COMMAND_INPUT_KEYS,
+  ...cwdKeys,
+  ...bypassKeys,
+  "WaitMsBeforeAsync",
+  "IsDaemon",
+  "SafeToAutoRun",
+  "Justification",
+  "toolSummary",
+  "CommandDescription",
+  "TimeoutMs",
+]);
+const fileFields = new Set([
+  ...fileKeys,
+  ...bypassKeys,
+  "StartLine",
+  "EndLine",
+  "toolSummary",
+  "CodeContent",
+  "Overwrite",
+  "IsArtifact",
+  "Description",
+  "TargetContent",
+  "ReplacementContent",
+  "AllowMultiple",
+  "ReplacementChunks",
+  "Instruction",
+  "Complexity",
+  "Content",
+  "StartByte",
+  "EndByte",
+  "ViewedContent",
+]);
+
+function singleField(input: Record<string, unknown>, keys: readonly string[]) {
+  const fields = keys.filter((key) => Object.hasOwn(input, key));
+  return fields.length === 1 ? input[fields[0]!] : undefined;
+}
+
+export function antigravityPermissionGrant(
+  request: EffectAcpSchema.RequestPermissionRequest,
+  tracked?: AcpToolCallState,
+) {
+  const { toolCall, options, subject } = request;
+  const { kind, rawInput } = toolCall;
+  if (
+    tracked?.hasNonEditChange ||
+    toolCall.content?.some(hasNonEditChange) ||
+    isAntigravityUserInputRequest(request) ||
+    (subject && subject.type !== "tool_call" && subject.type !== "command") ||
+    [
+      request._meta,
+      toolCall._meta,
+      tracked?.data.meta,
+      tracked?.data._meta,
+      ...options.map((o) => o._meta),
+      subject?.type === "command" ? subject._meta : undefined,
+    ].some(
+      (meta) =>
+        Predicate.isObject(meta) &&
+        (Object.hasOwn(meta, SECURITY_WARNING_META_KEY) ||
+          Object.keys(meta).some((key) => /sandbox|bypass/i.test(key))),
+    ) ||
+    options.some((o) => !o.optionId.trim()) ||
+    new Set(options.map((o) => o.optionId)).size !== options.length ||
+    new Set(options.map((o) => o.kind)).size !== options.length
+  )
+    return undefined;
+  const once = options.find((o) => o.kind === "allow_once");
+  if (!once || (kind !== "execute" && kind !== "edit" && kind !== "read")) return undefined;
+  if (tracked?.kind && tracked.kind !== kind) return undefined;
+  const input = rawInput ?? {};
+  if (!Predicate.isObject(input) || Array.isArray(input)) return undefined;
+  const fields = kind === "execute" ? commandFields : fileFields;
+  if (Object.keys(input).some((k) => !fields.has(k))) return undefined;
+  const flags = bypassKeys.filter((key) => Object.hasOwn(input, key));
+  if (flags.length > 1) return undefined;
+  const bypassSandbox = flags.length === 0 ? null : input[flags[0]!];
+  if (flags.length > 0 && typeof bypassSandbox !== "boolean") return undefined;
+  const earlier = tracked?.data.rawInput;
+  if (
+    Predicate.isObject(earlier) &&
+    bypassKeys.some((key) => Object.hasOwn(earlier, key) && earlier[key] !== bypassSandbox)
+  )
+    return undefined;
+  let command: string | null = null;
+  let path: string | undefined;
+  if (kind === "execute") {
+    const native = subject?.type === "command" ? subject : undefined;
+    if (native && Object.keys(input).length > 0) return undefined;
+    const text = native ? native.command : singleField(input, ANTIGRAVITY_COMMAND_INPUT_KEYS);
+    if (
+      typeof text !== "string" ||
+      !text.trim() ||
+      text.includes("\0") ||
+      text.includes(COMMAND_LINE_TRUNCATED) ||
+      text.includes(TOOL_TEXT_TRUNCATED) ||
+      (tracked?.approvalCommand !== undefined && tracked.approvalCommand !== text)
+    )
+      return undefined;
+    command = text;
+    path = absoluteGrantPath(native ? native.cwd : singleField(input, cwdKeys));
+  } else {
+    if (subject?.type === "command" || toolCall.content?.some((part) => part.type !== "diff"))
+      return undefined;
+    const paths = acpChangedPathsOfToolCall(toolCall);
+    if (paths === "unknown" || tracked?.changedPaths === "unknown") return undefined;
+    const candidates = [
+      ...paths,
+      ...(tracked?.changedPaths ?? []),
+      ...fileKeys.filter((key) => Object.hasOwn(input, key)).map((key) => input[key]),
+    ];
+    const normalized = new Set(candidates.map(absoluteGrantPath));
+    if (normalized.size !== 1) return undefined;
+    path = normalized.values().next().value;
+  }
+  if (!path) return undefined;
+  const canonicalPath = acpCanonicalPathForContainment(path);
+  if (!canonicalPath) return undefined;
+  return {
+    key: JSON.stringify({ kind, path, canonicalPath, command, bypassSandbox }),
+    once: once.optionId,
+    nativeSession: options.some((o) => o.kind === "allow_always"),
+    options: antigravityApprovalOptions(request, true),
+  };
+}
 
 function firstNonBlankString(record: unknown, keys: ReadonlyArray<string>): string | undefined {
   if (!Predicate.isObject(record) || Array.isArray(record)) return undefined;

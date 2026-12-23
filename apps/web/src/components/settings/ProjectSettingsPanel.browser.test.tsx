@@ -32,6 +32,8 @@ import type { Project } from "../../types";
 
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const state = vi.hoisted(() => ({
+  revoke: vi.fn(),
+  list: vi.fn(),
   sessions: new Map<EnvironmentId, Atom.Writable<SessionResult>>(),
   projects: [] as Project[],
   update:
@@ -104,6 +106,8 @@ vi.mock(import("~/state/projects"), async (original) => {
     ...actual,
     projectEnvironment: {
       ...actual.projectEnvironment,
+      listAntigravityGrants: state.list,
+      revokeAntigravityGrants: "revoke",
       update: "update",
       delete: "delete",
     } as unknown as typeof actual.projectEnvironment,
@@ -192,6 +196,7 @@ function deferred<T>() {
 
 function setup() {
   vi.clearAllMocks();
+  state.list.mockReturnValue(Atom.make(AsyncResult.success([])));
   state.sessions.clear();
   for (const id of [primaryId, remoteId])
     state.sessions.set(id, Atom.make<SessionResult>(writable()).pipe(Atom.keepAlive));
@@ -363,6 +368,37 @@ describe("project organization", () => {
 });
 
 describe("project settings permissions", () => {
+  it("lists and revokes Antigravity permissions only on the selected machine", async () => {
+    setup();
+    await grant(primaryId, AsyncResult.success(session([AuthSettingsWriteScope])));
+    const grants = [
+      { id: "one", kind: "execute", command: "git status", path: "/repo", bypassSandbox: true },
+      { id: "two", kind: "read", command: null, path: "/repo/notes", bypassSandbox: null },
+    ];
+    let remaining = grants;
+    const list = Atom.make(() => AsyncResult.success(remaining));
+    state.list.mockReturnValue(list);
+    state.revoke.mockImplementation(async ({ input }) => {
+      remaining = input.target === "all" ? [] : grants.slice(1);
+      return AsyncResult.success(undefined);
+    });
+    await using screen = await mountPanel({ machine: primaryId });
+    await expect.element(page.getByText("git status")).toBeVisible();
+    expect(screen.container.textContent).toContain("/repo/notes");
+    await userEvent.click(page.getByRole("button", { name: "Revoke" }).first());
+    const projectId = state.projects[0]!.id;
+    expect(state.revoke).toHaveBeenCalledWith({
+      environmentId: primaryId,
+      input: { projectId, target: { id: "one" } },
+    });
+    await userEvent.click(page.getByRole("button", { name: "Clear all" }));
+    expect(state.revoke).toHaveBeenCalledWith({
+      environmentId: primaryId,
+      input: { projectId, target: "all" },
+    });
+    await expect.element(page.getByText("No saved permissions for this project.")).toBeVisible();
+  });
+
   it("disables shared edits when any member lacks project access", async () => {
     setup();
     await grant(remoteId, AsyncResult.success(session([AuthSettingsWriteScope])));
