@@ -43,6 +43,8 @@ import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   ProviderOptionSelections,
 } from "./model.ts";
+import { projectRoleFields } from "./projectModelRole.ts";
+export { ProjectModelRole } from "./projectModelRole.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
@@ -1265,7 +1267,13 @@ export const WorktreeCleanup = Schema.NullOr(
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
+export const ProjectRoleModels = Schema.Struct(
+  projectRoleFields(Schema.optionalKey(Schema.Array(ModelSelection).check(Schema.isMinLength(1)))),
+);
+export type ProjectRoleModels = typeof ProjectRoleModels.Type;
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
+  "projectRoleModels",
   "worktreeCleanup",
   "defaultModelSelection",
   "defaultRuntimeMode",
@@ -1304,8 +1312,9 @@ export const ProjectProviderInstanceOverride = Schema.Struct({
 export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOverride.Type;
 
 /** Absent keys inherit; null is a value for nullable settings.
- * providerInstances overrides fields per instance; other keys replace the whole setting. */
+ * Provider overrides apply per instance. Model lists apply per role. */
 export const ProjectSettingsOverrides = Schema.Struct({
+  projectRoleModels: Schema.optionalKey(ProjectRoleModels),
   worktreeCleanup: Schema.optionalKey(WorktreeCleanup),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
@@ -1560,6 +1569,7 @@ export const ServerSettings = Schema.Struct({
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  projectRoleModels: ProjectRoleModels.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   projectChatPrimaryModel: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2374,6 +2384,7 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  projectRoleModels: Schema.optionalKey(ProjectRoleModels),
   projectChatPrimaryModel: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   projectChatFallbackModel: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   projectChatWorkerModel: Schema.optionalKey(Schema.NullOr(ModelSelection)),

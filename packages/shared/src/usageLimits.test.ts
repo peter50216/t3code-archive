@@ -7,6 +7,7 @@ import {
   type ServerProvider,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "./projectSettings.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -23,6 +24,8 @@ import {
   paceRemainingPercent,
   usageLimitDisplayPercent,
   resolveProjectChatModelSelection,
+  resolveProjectRoleModels,
+  selectEligibleProjectModel,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
@@ -99,6 +102,39 @@ describe("new thread model fallback", () => {
       now,
     };
     expect(resolveProjectChatModelSelection(input)).toEqual(alternate);
+    const settings = {
+      ...input.settings,
+      projectRoleModels: { test: [selection], review: [alternate], primary: [alternate] },
+      projectSettingsOverrides: {
+        [input.projectId]: { projectRoleModels: { design: [alternate, selection] } },
+      },
+    };
+    const context = { ...input, settings, chat: { ...chat, reviewModel: selection } };
+    expect(resolveProjectSettings(settings, input.projectId).settings.projectRoleModels).toEqual({
+      ...settings.projectRoleModels,
+      design: [alternate, selection],
+    });
+    expect(resolveProjectRoleModels({ ...context, role: "review" })).toEqual([selection]);
+    expect(resolveProjectRoleModels({ ...context, role: "design" })).toEqual([
+      alternate,
+      selection,
+    ]);
+    expect(resolveProjectRoleModels(context)).toEqual([selection, alternate]);
+    const alias = { ...alternate, model: "alias" };
+    const candidates = [
+      { ...selection, model: "missing" },
+      selection,
+      alias,
+      { ...alias, options: [] },
+    ];
+    const providers = [
+      input.providers[0]!,
+      { ...available, models: [{ ...model(fallback.model), aliases: ["Alias"] }] },
+    ];
+    expect(selectEligibleProjectModel({ ...context, providers, candidates }).selection).toBe(alias);
+    expect(
+      selectEligibleProjectModel({ ...context, providers, candidates, tried: [alias] }).limited,
+    ).toBe(selection);
     const inherited = {
       ...input,
       chat: {},

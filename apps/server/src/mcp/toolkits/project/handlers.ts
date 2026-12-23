@@ -13,6 +13,8 @@ import {
   type Project as ProjectRecord,
   type RunId,
   type ServerProvider,
+  ProjectModelRole,
+  type ServerSettings as Settings,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
@@ -42,7 +44,11 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import {
+  resolveProjectRoleModels,
+  resolveNewThreadModelSelection,
+} from "@t3tools/shared/usageLimits";
 import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
@@ -211,11 +217,7 @@ const access = Effect.gen(function* () {
 });
 
 /** Settings, not the project record, hold the default model and actions that new threads use. */
-const withSavedProjectSettings = Effect.gen(function* () {
-  const settings = yield* ServerSettings.ServerSettingsService.pipe(
-    Effect.flatMap((service) => service.getSettings),
-    Effect.mapError(unavailable),
-  );
+const savedProjectSettings = (settings: Settings) => {
   return (project: ProjectRecord) => {
     const resolved = resolveProjectSettings(settings, project.id, project);
     return {
@@ -227,6 +229,39 @@ const withSavedProjectSettings = Effect.gen(function* () {
       scripts: resolveProjectScripts(settings, project),
       autoPull: resolved.settings.defaultAutoPull,
     };
+  };
+};
+
+const withSavedProjectSettings = ServerSettings.ServerSettingsService.pipe(
+  Effect.flatMap((service) => service.getSettings),
+  Effect.mapError(unavailable),
+  Effect.map(savedProjectSettings),
+);
+
+const projectWithRoles = Effect.fn("mcp.projectWithRoles")(function* (project: ProjectRecord) {
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+    Effect.mapError(unavailable),
+  );
+  const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+  const chat = yield* (yield* ThreadManagementService)
+    .projectChatSettings(project.id)
+    .pipe(Effect.mapError(unavailable));
+  const effectiveProjectRoleModels = Object.fromEntries(
+    ProjectModelRole.literals.flatMap((role) => {
+      const list = resolveProjectRoleModels({
+        role,
+        chat,
+        projectId: project.id,
+        settings,
+        providers,
+      });
+      return list.length ? [[role, list]] : [];
+    }),
+  );
+  return {
+    ...savedProjectSettings(settings)(project),
+    projectRoleModels: settings.projectSettingsOverrides[project.id]?.projectRoleModels ?? {},
+    effectiveProjectRoleModels,
   };
 });
 
@@ -903,7 +938,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
-      return (yield* withSavedProjectSettings)(result.value);
+      return yield* projectWithRoles(result.value);
     }),
   ),
   t3_project_chat_ensure: McpToolAccess.startsThreads(
@@ -1006,7 +1041,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
         .pipe(Effect.mapError(projectFailure));
-      return (yield* withSavedProjectSettings)(updated);
+      return yield* projectWithRoles(updated);
     }),
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>

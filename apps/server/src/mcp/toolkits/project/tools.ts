@@ -17,6 +17,8 @@ import {
   Project,
   ProjectCreatePayload,
   ProjectUpdatePayload,
+  ProjectRoleModels,
+  projectRoleModelsPatch,
   ProjectId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
@@ -74,8 +76,17 @@ const ProjectListTool = Tool.make("t3_project_list", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
-const ProjectReadTool = Tool.make("t3_project_read", {
+const projectWithRoles = {
   ...shared,
+  success: Schema.Struct({
+    ...Project.fields,
+    projectRoleModels: ProjectRoleModels,
+    effectiveProjectRoleModels: ProjectRoleModels,
+  }),
+  dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
+};
+const ProjectReadTool = Tool.make("t3_project_read", {
+  ...projectWithRoles,
   description: "Read one project: workspace and saved scripts.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -116,12 +127,14 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
   dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
-  ...shared,
-  description: "Update one project's settings. Omitted fields are unchanged.",
+  ...projectWithRoles,
+  description:
+    "Update one project's settings. Omitted fields and roles stay unchanged. Give each role an ordered model list. Set a role or projectRoleModels to null to restore inheritance.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
+    projectRoleModels: projectRoleModelsPatch(OrchestratorMcpModelSelection),
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
 }).annotate(Tool.Destructive, true);

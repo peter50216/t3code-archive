@@ -1,3 +1,4 @@
+import { resolveProjectRoleModels, selectEligibleProjectModel } from "@t3tools/shared/usageLimits";
 import { projectChatHandoff } from "../orchestration-v2/projectChat.ts";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
@@ -3370,10 +3371,11 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-      const chat = parent.thread.projectChat;
       let requestedTarget = input.target;
+      let projectModelRole: typeof input.role;
+      const cwd = otherProject?.workspaceRoot ?? (yield* parentWorkspaceCwd(parent));
       if (
-        chat &&
+        !isRetryOfAcceptedDelegation &&
         requestedTarget?.providerInstanceId === undefined &&
         requestedTarget?.model === undefined &&
         requestedTarget?.driverKind === undefined &&
@@ -3382,11 +3384,54 @@ const make = Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
         );
-        const roleModel =
-          input.role === "review"
-            ? (chat.reviewModel ?? settings.projectChatReviewModel)
-            : (chat.workerModel ?? settings.projectChatWorkerModel);
-        if (roleModel) {
+        const chat = otherProject
+          ? yield* threadManagement
+              .projectChatSettings(projectId)
+              .pipe(
+                Effect.mapError(() =>
+                  failure("orchestration_error", "Unable to read the target project chat."),
+                ),
+              )
+          : parent.thread.projectChat;
+        const role = input.role ?? "general";
+        const project = settings.projectSettingsOverrides[projectId]?.projectRoleModels;
+        if (
+          chat ||
+          parent.thread.projectChat ||
+          project?.[role] ||
+          project?.worker ||
+          project?.primary ||
+          settings.projectRoleModels[role] ||
+          settings.projectRoleModels.worker ||
+          settings.projectRoleModels.primary ||
+          (role === "review" && settings.projectChatReviewModel) ||
+          settings.projectChatWorkerModel ||
+          settings.projectChatPrimaryModel
+        ) {
+          const capable = yield* loadOrchestrationCapableInstanceIds();
+          const context = {
+            projectId,
+            settings,
+            providers: withWorkspaceModels(providers, cwd).filter((p) => capable.has(p.instanceId)),
+          };
+          const candidates = resolveProjectRoleModels({
+            ...context,
+            chat,
+            role,
+            ...(!otherProject && { current: parent.thread.modelSelection }),
+          });
+          const { selection, limited } = selectEligibleProjectModel({
+            ...context,
+            candidates,
+            now: yield* Clock.currentTimeMillis,
+          });
+          const roleModel = selection ?? limited;
+          if (!roleModel)
+            return yield* failure(
+              "model_unavailable",
+              `No available model for project role ${role}.`,
+            );
+          projectModelRole = role;
           requestedTarget = {
             ...requestedTarget,
             providerInstanceId: roleModel.instanceId,
@@ -3400,7 +3445,7 @@ const make = Effect.gen(function* () {
         projectId,
         target: requestedTarget,
         providers,
-        cwd: otherProject?.workspaceRoot ?? (yield* parentWorkspaceCwd(parent)),
+        cwd,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
@@ -3502,6 +3547,7 @@ const make = Effect.gen(function* () {
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
+              ...(projectModelRole === undefined ? {} : { projectModelRole }),
               createdBy: "agent",
               creationSource: "mcp",
               commandId,

@@ -16,6 +16,7 @@ import {
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -42,6 +43,7 @@ import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testk
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
+const isProjectUpdate = Schema.is(ProjectToolkit.tools.t3_project_update.parametersSchema);
 const environmentId = EnvironmentId.make("environment");
 
 const clientLaunchHarness = (input: {
@@ -1085,6 +1087,30 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       const result = yield* call("t3_project_read", { projectId });
 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
+      const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
+      const review = { ...model, model: "review" };
+      const roles = { primary: [model], review: [review, model] };
+      const update = (projectRoleModels: typeof roles | { review: null } | null) =>
+        call("t3_project_update", { projectId, projectRoleModels });
+      expect((yield* update(roles)).at(-1)?.result).toMatchObject({
+        projectRoleModels: roles,
+        effectiveProjectRoleModels: { worker: [model], review: [review, model] },
+      });
+      expect((yield* update({ review: null })).at(-1)?.result).toMatchObject({
+        projectRoleModels: { primary: [model] },
+        effectiveProjectRoleModels: { review: [model] },
+      });
+      expect((yield* call("t3_project_read", { projectId })).at(-1)?.result).toMatchObject({
+        projectRoleModels: { primary: [model] },
+        autoPull: true,
+      });
+      expect((yield* update(null)).at(-1)?.result).toHaveProperty("projectRoleModels", {});
+      expect(
+        isProjectUpdate({
+          projectId,
+          projectRoleModels: { review: [] },
+        }),
+      ).toBe(false);
     }),
   ),
 );
@@ -1097,6 +1123,23 @@ it.effect("concurrent requests create one empty project chat and replace it afte
         runtimeModeCeiling: "auto",
         defaultRuntimeMode: "full-access",
         projectChatPrimaryModel: primary,
+        providers: [
+          {
+            instanceId: primary.instanceId,
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            installed: true,
+            status: "ready",
+            version: null,
+            auth: { status: "authenticated" },
+            checkedAt: "2026-01-01T00:00:00Z",
+            models: [
+              { slug: primary.model, name: primary.model, isCustom: false, capabilities: null },
+            ],
+            slashCommands: [],
+            skills: [],
+          },
+        ],
         launched: [],
       });
       const orchestrator = yield* OrchestratorV2.pipe(Effect.provideContext(built));

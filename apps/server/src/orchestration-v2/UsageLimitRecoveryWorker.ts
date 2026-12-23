@@ -47,6 +47,21 @@ const makeSweep = Effect.gen(function* () {
     });
     let acted = false;
     for (const thread of candidates) {
+      if (
+        thread.canFailover &&
+        thread.latestRunId &&
+        (yield* orchestrator.failoverProjectRun(thread.id, thread.latestRunId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.limit-failover.dispatch-failed", {
+              threadId: thread.id,
+              cause,
+            }).pipe(Effect.as(true)),
+          ),
+        ))
+      ) {
+        acted = true;
+        continue;
+      }
       const command = limitRecoveryCommand(
         thread,
         preferences.autoResumeLimitedThreads,

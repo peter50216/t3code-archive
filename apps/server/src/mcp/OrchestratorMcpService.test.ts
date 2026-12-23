@@ -527,6 +527,8 @@ const layerIsolatedMcpEnvironment = (options: {
     layerAdapters,
     {
       databaseLayer: layerDatabase,
+      providerRegistry: ProviderRegistryMock.layer(options.providers ?? []),
+      settings: options.settings ?? {},
       runEffectWorker: false,
       continuationRequests: Layer.succeed(
         ProviderContinuationRequests.ProviderContinuationRequests,
@@ -2825,6 +2827,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               modelSelection: { instanceId: codexInstanceId, model: "target-only" },
             });
             assert.notProperty(commands[1], "workspaceStrategy");
+            assert.notProperty(commands[1], "projectModelRole");
             yield* service.delegateTask(scope, {
               task: "Review the other repository.",
               target,
@@ -2840,9 +2843,32 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 startFromOrigin: false,
               },
             });
+            yield* service.delegateTask(scope, {
+              task: "Review with project settings.",
+              target: { projectId: targetProjectId },
+              role: "review",
+              clientRequestId: "other-review",
+            });
+            assert.deepInclude(commands[3], {
+              projectModelRole: "review",
+              modelSelection: { instanceId: codexInstanceId, model: "target-only", options: [] },
+            });
           }).pipe(
             Effect.provide(
               layerOrchestratorMcp({
+                settings: {
+                  providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
+                  projectSettingsOverrides: {
+                    [targetProjectId]: {
+                      projectRoleModels: {
+                        review: [
+                          { instanceId: codexInstanceId, model: "missing" },
+                          { instanceId: codexInstanceId, model: "target-only" },
+                        ],
+                      },
+                    },
+                  },
+                },
                 providers: [
                   {
                     ...providerSnapshot({
@@ -5451,6 +5477,28 @@ describe("OrchestratorMcpService thread stop", () => {
       Effect.provide(
         layerIsolatedMcpEnvironment({
           name: "mcp-thread-handoff",
+          providers: [
+            {
+              instanceId,
+              driver,
+              enabled: true,
+              installed: true,
+              status: "ready",
+              version: null,
+              auth: { status: "authenticated" },
+              checkedAt: "2026-01-01T00:00:00Z",
+              models: [
+                {
+                  slug: modelSelection.model,
+                  name: modelSelection.model,
+                  isCustom: false,
+                  capabilities: null,
+                },
+              ],
+              slashCommands: [],
+              skills: [],
+            },
+          ],
           adapters: [makeStubAdapter(instanceId)],
         }),
       ),

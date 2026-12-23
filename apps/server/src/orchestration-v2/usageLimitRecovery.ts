@@ -1,8 +1,26 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/contracts";
+import {
+  type OrchestrationV2Run,
+  CommandId,
+  MessageId,
+  type OrchestrationV2Command,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+
+export function triedProjectModels(run: OrchestrationV2Run, runs: readonly OrchestrationV2Run[]) {
+  const byId = new Map(runs.map((item) => [item.id, item]));
+  const tried = [];
+  let current: OrchestrationV2Run | undefined = run;
+  while (current && byId.delete(current.id)) {
+    tried.push(current.modelSelection);
+    const previous: OrchestrationV2Run["id"] | undefined =
+      current.usageLimitContinuationOfRunId ?? current.restartContinuationOfRunId;
+    current = previous === undefined ? undefined : byId.get(previous);
+  }
+  return tried;
+}
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,

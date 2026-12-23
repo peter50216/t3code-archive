@@ -1,3 +1,4 @@
+import { ProjectModelRole } from "@t3tools/contracts";
 import {
   CommandId,
   isListedThreadLineage,
@@ -600,9 +601,14 @@ export const make = Effect.gen(function* () {
     projectId: ProjectId,
     input: Pick<
       ProjectUpdateInput,
-      "scripts" | "defaultModelSelection" | "defaultThreadEnvMode" | "autoPull"
+      | "projectRoleModels"
+      | "scripts"
+      | "defaultModelSelection"
+      | "defaultThreadEnvMode"
+      | "autoPull"
     >,
   ) =>
+    input.projectRoleModels === undefined &&
     input.scripts === undefined &&
     input.defaultModelSelection === undefined &&
     input.defaultThreadEnvMode === undefined &&
@@ -624,6 +630,17 @@ export const make = Effect.gen(function* () {
               projectId,
               (current) => {
                 const entry = { ...current, ...patch };
+                if (input.projectRoleModels !== undefined) {
+                  const roles = { ...current?.projectRoleModels };
+                  for (const role of ProjectModelRole.literals) {
+                    const models =
+                      input.projectRoleModels === null ? null : input.projectRoleModels[role];
+                    if (models === null) delete roles[role];
+                    else if (models !== undefined) roles[role] = models;
+                  }
+                  if (Object.keys(roles).length === 0) delete entry.projectRoleModels;
+                  else entry.projectRoleModels = roles;
+                }
                 // A cleared project default inherits the machine's setting again.
                 if (input.defaultModelSelection === null) delete entry.defaultModelSelection;
                 if (input.defaultThreadEnvMode === null) delete entry.defaultThreadEnvMode;

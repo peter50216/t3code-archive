@@ -10719,6 +10719,30 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.id === threadId,
         ),
       );
+      const failovers = store.getLimitRecoveryCandidates({
+        now,
+        threadId,
+        autoResume: false,
+        snooze: false,
+      });
+      yield* sql`UPDATE orchestration_v2_projection_runs
+        SET payload_json = json_set(payload_json, '$.projectModelRole', 'review')
+        WHERE run_id = ${original.id}`;
+      assert.isTrue((yield* failovers)[0]?.canFailover);
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.modelSelection.model', 'manually-selected')
+        WHERE thread_id = ${threadId}`;
+      assert.isEmpty(yield* failovers);
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${originalRow!.payload_json}
+        WHERE thread_id = ${threadId}`;
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json
+        ) VALUES ('limit-shell:stop',${threadId},${original.id},100,'run_interrupt_request','completed',${DateTime.formatIso(now)},'{}')`;
+      assert.isEmpty(yield* failovers);
+      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'limit-shell:stop'`;
+      yield* sql`UPDATE orchestration_v2_projection_runs
+        SET payload_json = json_remove(payload_json, '$.projectModelRole')
+        WHERE run_id = ${original.id}`;
       yield* sql`UPDATE orchestration_v2_projection_turn_items
         SET payload_json = json_set(payload_json, '$.failure.resetAt', ${limitItem.failure.resetAt})
         WHERE turn_item_id = ${limitItem.id}`;

@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
   type ProjectChatSettings,
+  type ProjectModelRole,
   type ServerSettings,
   type ProjectId,
   resolveProjectProviderInstanceEnabled,
@@ -21,6 +22,7 @@ import {
 
 import * as DateTime from "effect/DateTime";
 
+import { resolveProjectDefaultProviderModelSelection } from "./providerSelection.ts";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
@@ -186,48 +188,115 @@ export function projectChatDefaults(
   };
 }
 
-/** The composer can add default options. Only the selected provider and model identify a quota pool. */
-export function resolveProjectChatModelSelection(input: {
-  readonly chat: ProjectChatSettings;
-  readonly current: ModelSelection;
-  readonly selected: ModelSelection;
-  readonly providers: readonly ServerProvider[];
+interface ProjectModelContext {
   readonly settings: ServerSettings;
   readonly projectId: ProjectId;
-  readonly now: number;
-}): ModelSelection {
-  const { selected, chat, providers } = input;
-  const defaults = projectChatDefaults(input.settings, providers, input.projectId);
-  const primary = chat.primaryModel ?? defaults.primaryModel ?? input.current;
-  const fallback = chat.fallbackModel ?? defaults.fallbackModel;
+  readonly providers: readonly ServerProvider[];
+}
+
+export function resolveProjectRoleModels(
+  input: ProjectModelContext & {
+    readonly role?: ProjectModelRole | undefined;
+    readonly chat?: ProjectChatSettings | null | undefined;
+    readonly current?: ModelSelection;
+  },
+): readonly ModelSelection[] {
+  const { role = "general", settings, projectId, chat, providers } = input;
+  const project = settings.projectSettingsOverrides[projectId]?.projectRoleModels;
+  const global = settings.projectRoleModels;
+  if (project?.[role]) return project[role];
+  if (role !== "primary" && role !== "worker") {
+    if (role === "review" && chat?.reviewModel) return [chat.reviewModel];
+    if (global[role]) return global[role];
+    if (role === "review" && settings.projectChatReviewModel)
+      return [settings.projectChatReviewModel];
+  }
+  if (role !== "primary") {
+    if (project?.worker) return project.worker;
+    if (chat?.workerModel) return [chat.workerModel];
+    if (global.worker) return global.worker;
+    if (settings.projectChatWorkerModel) return [settings.projectChatWorkerModel];
+  }
+  if (project?.primary) return project.primary;
+  if (chat?.primaryModel || chat?.fallbackModel) {
+    return [chat.primaryModel, chat.fallbackModel].filter(
+      (model): model is ModelSelection => model != null,
+    );
+  }
+  if (global.primary) return global.primary;
+  const defaults = projectChatDefaults(settings, providers, projectId);
+  return [
+    defaults.primaryModel ??
+      input.current ??
+      resolveProjectDefaultProviderModelSelection(providers, settings, projectId),
+    defaults.fallbackModel,
+  ].filter((model): model is ModelSelection => model != null);
+}
+
+export function selectEligibleProjectModel(
+  input: ProjectModelContext & {
+    readonly candidates: readonly ModelSelection[];
+    readonly tried?: readonly ModelSelection[];
+    readonly now: number;
+  },
+) {
+  const key = (model: ModelSelection) => JSON.stringify([model.instanceId, model.model]);
+  const seen = new Set(input.tried?.map(key));
+  let limited: ModelSelection | undefined;
+  for (const candidate of input.candidates) {
+    const id = key(candidate);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const provider = input.providers.find((p) => p.instanceId === candidate.instanceId);
+    if (
+      !provider?.enabled ||
+      !provider.installed ||
+      provider.status === "error" ||
+      provider.status === "disabled" ||
+      !isProviderAvailable(provider) ||
+      provider.auth.status === "unauthenticated" ||
+      !resolveProjectProviderInstanceEnabled(input.settings, input.projectId, candidate.instanceId)
+    )
+      continue;
+    const advertised =
+      provider.models.find((m) => m.slug === candidate.model) ??
+      provider.models.find((m) =>
+        m.aliases?.some((alias) => alias.toLowerCase() === candidate.model.toLowerCase()),
+      );
+    if (!advertised) continue;
+    if (!exhaustedUsageWindow(provider, input.now, advertised.slug))
+      return { selection: candidate, limited: undefined };
+    limited ??= candidate;
+  }
+  return { selection: undefined, limited };
+}
+
+/** The composer can add default options. Only the provider and model identify a quota pool. */
+export function selectProjectChatModel(
+  input: ProjectModelContext & {
+    readonly chat: ProjectChatSettings;
+    readonly current: ModelSelection;
+    readonly selected: ModelSelection;
+    readonly now: number;
+  },
+): ModelSelection | undefined {
+  const { selected, chat } = input;
   const matches = (model: ModelSelection) =>
     model.instanceId === selected.instanceId && model.model === selected.model;
   if (!matches(input.current)) return selected;
-  const eligible = (model: ModelSelection) =>
-    providers.some(
-      (p) =>
-        p.instanceId === model.instanceId &&
-        p.enabled &&
-        p.installed &&
-        isProviderAvailable(p) &&
-        p.auth.status !== "unauthenticated" &&
-        p.models.some((option) => option.slug === model.model) &&
-        resolveProjectProviderInstanceEnabled(input.settings, input.projectId, p.instanceId),
-    );
-  if (!eligible(primary)) return selected;
-  const resolution = resolveNewThreadModelSelection({
-    defaultSelection: primary,
-    fallbackSelection: fallback && eligible(fallback) ? fallback : null,
-    settings: input.settings,
-    projectId: input.projectId,
-    providers,
-    now: input.now,
-  });
-  const choice = resolution.selection;
-  return choice &&
-    (!matches(choice) || (chat.primaryModel === undefined && choice.options !== undefined))
+  const candidates = resolveProjectRoleModels({ ...input, role: "primary" });
+  const { selection, limited } = selectEligibleProjectModel({ ...input, candidates });
+  const choice = selection ?? limited;
+  if (!choice) return undefined;
+  return !matches(choice) || (chat.primaryModel === undefined && choice.options !== undefined)
     ? choice
     : selected;
+}
+
+export function resolveProjectChatModelSelection(
+  input: Parameters<typeof selectProjectChatModel>[0],
+) {
+  return selectProjectChatModel(input) ?? input.selected;
 }
 
 export function resolveNewThreadModelSelection(input: {

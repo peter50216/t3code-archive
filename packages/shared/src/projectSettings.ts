@@ -145,6 +145,16 @@ function resolveProjectOverrides(
     // Sparse per-name overrides: the project adds to and switches the
     // environment's entries instead of replacing the whole value, so a server
     // or skill added to the environment later still reaches the project.
+    if (key === "projectRoleModels") {
+      const roles = Object.entries(overrides.projectRoleModels ?? {}).filter(
+        ([, list]) => list !== undefined,
+      );
+      if (roles.length > 0) {
+        effective[key] = { ...settings.projectRoleModels, ...Object.fromEntries(roles) };
+        sources[key] = "project";
+      }
+      continue;
+    }
     if (key === "mcpServers") {
       effective[key] = mergeProjectMcpServers(settings.mcpServers, overrides.mcpServers);
       sources[key] = "project";

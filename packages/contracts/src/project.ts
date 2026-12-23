@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import { projectRoleFields } from "./projectModelRole.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   CommandId,
@@ -216,7 +217,20 @@ export const ProjectCreatePayload = Schema.Struct({
 });
 export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 
+export function projectRoleModelsPatch<S extends Schema.Top>(selection: S) {
+  return Schema.optional(
+    Schema.NullOr(
+      Schema.Struct(
+        projectRoleFields(
+          Schema.optionalKey(Schema.NullOr(Schema.Array(selection).check(Schema.isMinLength(1)))),
+        ),
+      ),
+    ),
+  );
+}
+
 export const ProjectUpdatePayload = Schema.Struct({
+  projectRoleModels: projectRoleModelsPatch(ModelSelection),
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),

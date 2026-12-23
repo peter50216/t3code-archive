@@ -1,6 +1,9 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveProjectDefaultProviderModelSelection } from "@t3tools/shared/providerSelection";
-import { projectChatDefaults, resolveProjectChatModelSelection } from "@t3tools/shared/usageLimits";
+import {
+  resolveProjectRoleModels,
+  selectEligibleProjectModel,
+  selectProjectChatModel,
+} from "@t3tools/shared/usageLimits";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { projectChatHandoff } from "./projectChat.ts";
 import { graphemePrefix, graphemeSegmenter } from "@t3tools/shared/graphemes";
@@ -46,6 +49,7 @@ import {
   MessageId,
   NodeId,
   type ModelSelection,
+  type ProjectModelRole,
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
@@ -243,6 +247,7 @@ import {
   isSnoozed,
   threadShellFromProjection,
   ProjectionStoreV2,
+  type ProjectionStoreV2Error,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
   type ProjectionTimelinePageOptions,
@@ -285,7 +290,7 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { limitRecoveryCommand, triedProjectModels } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -525,6 +530,16 @@ export class ProjectChatUnavailable extends Schema.TaggedError<ProjectChatUnavai
 ) {}
 
 export interface OrchestratorV2Shape {
+  readonly failoverProjectRun: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<boolean, OrchestratorV2Error>;
+  readonly projectChatSettings: (
+    projectId: ProjectId,
+  ) => Effect.Effect<
+    OrchestrationV2ThreadProjection["thread"]["projectChat"],
+    ProjectionStoreV2Error
+  >;
   readonly ensureProjectChat: (input: {
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
@@ -2041,6 +2056,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     NonNullable<OrchestrationV2ProviderTurn["runAttemptId"]>
   >();
   const messageIntake = yield* KeyedLock.make<ThreadId>();
+  const limitFailover = Symbol("limitFailover");
   const ensuredProjectChat = Symbol("ensuredProjectChat");
   const projectChatLocks = yield* KeyedLock.make<ProjectId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
@@ -3093,7 +3109,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      let modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      if (
+        storedQueuedRun.projectModelRole === "primary" &&
+        projection.thread.projectChat &&
+        storedQueuedRun.usageLimitContinuationOfRunId === undefined &&
+        storedQueuedRun.restartContinuationOfRunId === undefined &&
+        Option.isSome(providerRegistry)
+      ) {
+        const selected = selectProjectChatModel({
+          chat: projection.thread.projectChat,
+          current: projection.thread.modelSelection,
+          selected: modelSelection,
+          settings,
+          providers: yield* providerRegistry.value.getProviders,
+          projectId: projection.thread.projectId,
+          now: DateTime.toEpochMillis(yield* DateTime.now),
+        });
+        if (!selected)
+          return yield* new OrchestratorDispatchError({
+            commandId: CommandId.make(`command:system:start-queued:${storedQueuedRun.id}`),
+            commandType: "message.dispatch",
+            cause: "No available model for project role primary.",
+          });
+        modelSelection = selected;
+      }
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -3130,7 +3171,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun.startedAt === null &&
         failedRun.workspacePreparation?.type === "worktree" &&
         projection.thread.worktreePath === null;
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(
         settings,
         projection.thread.projectId,
@@ -3254,7 +3294,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const projectHandoff =
         projection.thread.projectChat &&
         !queuedRun.freshContext &&
-        (queuedMessage.delegatedCompletion !== undefined ||
+        (queuedRun.projectModelRole === "primary" ||
+          queuedMessage.delegatedCompletion !== undefined ||
           queuedMessage.creationSource === "mcp") &&
         !queuedMessage.text.trimStart().startsWith("/")
           ? projectChatHandoff(projection, modelSelection, now)
@@ -8732,7 +8773,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    options?: { readonly preserveQueueHold: boolean },
+    options?: {
+      readonly preserveQueueHold?: boolean;
+      readonly projectModelRole?: ProjectModelRole | undefined;
+    },
   ) {
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
@@ -8850,7 +8894,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
-    if (command.usageLimitContinuationOfRunId !== undefined) {
+    if (command.usageLimitContinuationOfRunId !== undefined && !(limitFailover in command)) {
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
@@ -9010,6 +9054,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Ordinary steers follow their target. A delegated wake belongs to the task that
     // spawned the work, which delegatedTaskRuns traces through its delivery message.
     const taskSourceRunId =
+      (limitFailover in command ? command.usageLimitContinuationOfRunId : undefined) ??
       command.restartContinuationOfRunId ??
       (command.delegatedCompletion === undefined ? command.steerFollowUpOfRunId : undefined);
     const continuedTaskId = projection.runs.find((run) =>
@@ -9258,10 +9303,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.usageLimitContinuationOfRunId === undefined &&
       command.notification === undefined &&
       !command.text.trimStart().startsWith("/") &&
-      (dispatchMode.type === "start_immediately" || dispatchMode.type === "queue_after_active") &&
-      !hasLiveRun(projection);
-    if (projectTurn && Option.isSome(providerRegistry)) {
-      modelSelection = resolveProjectChatModelSelection({
+      (dispatchMode.type === "start_immediately" || dispatchMode.type === "queue_after_active");
+    const automatic =
+      projectTurn &&
+      modelSelection.instanceId === projection.thread.modelSelection.instanceId &&
+      modelSelection.model === projection.thread.modelSelection.model;
+    if (automatic && !hasLiveRun(projection) && Option.isSome(providerRegistry)) {
+      const selected = selectProjectChatModel({
         chat,
         current: projection.thread.modelSelection,
         selected: modelSelection,
@@ -9270,9 +9318,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projectId: projection.thread.projectId,
         now: DateTime.toEpochMillis(yield* DateTime.now),
       });
+      if (!selected)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "No available model for project role primary.",
+        });
+      modelSelection = selected;
     }
     const projectHandoff =
-      projectTurn && !command.freshContext
+      projectTurn && !hasLiveRun(projection) && !command.freshContext
         ? projectChatHandoff(projection, modelSelection, yield* DateTime.now)
         : undefined;
     const freshContext = command.freshContext === true || projectHandoff !== undefined;
@@ -9298,7 +9353,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: schemaProblem,
       });
     }
-    const output = outputSchema === undefined ? {} : { outputSchema };
+    const projectModelRole =
+      options?.projectModelRole ??
+      (automatic
+        ? "primary"
+        : command.usageLimitContinuationOfRunId || command.restartContinuationOfRunId
+          ? projection.runs.find((run) => run.id === continuedRunId)?.projectModelRole
+          : undefined);
+    const output = {
+      ...(outputSchema === undefined ? {} : { outputSchema }),
+      ...(projectModelRole === undefined ? {} : { projectModelRole }),
+    };
     if (
       (freshContext || command.outputSchema !== undefined) &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
@@ -12038,7 +12103,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? { type: "start_immediately" }
             : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
       } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
-      yield* dispatchMessage(childMessageCommand, events, effects);
+      yield* dispatchMessage(childMessageCommand, events, effects, {
+        projectModelRole: command.projectModelRole,
+      });
 
       const childProjection = yield* getProjectionWithPendingEvents(childThreadId, events);
       const childRun = childProjection.runs[0];
@@ -15385,7 +15452,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let updatedRun =
       command.modelSelection === undefined
         ? queuedRun
-        : { ...queuedRun, modelSelection, providerInstanceId: modelSelection.instanceId };
+        : {
+            ...queuedRun,
+            projectModelRole: undefined,
+            modelSelection,
+            providerInstanceId: modelSelection.instanceId,
+          };
     if (
       updatedRun.steerWhenReadyRunId !== undefined &&
       (isSlashCommand({
@@ -20568,6 +20640,92 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  const projectChatSettings = Effect.fn("Orchestrator.projectChatSettings")(function* (
+    projectId: ProjectId,
+  ) {
+    const id = yield* projectionStore.findProjectChat(projectId);
+    return id === null
+      ? null
+      : (yield* projectionStore.getThreadRecords(id, [])).thread.projectChat;
+  });
+
+  const failoverProjectRun: OrchestratorV2Shape["failoverProjectRun"] = Effect.fn(
+    "Orchestrator.failoverProjectRun",
+  )(function (threadId, runId) {
+    return withSubagentParentLock(
+      threadId,
+      threadDispatch.withLock(
+        threadId,
+        Effect.gen(function* () {
+          if (Option.isNone(providerRegistry)) return false;
+          const now = yield* DateTime.now;
+          const commandId = CommandId.make(`limit-failover:${threadId}:${runId}`);
+          const command = {
+            type: "message.dispatch",
+            commandId,
+            threadId,
+            messageId: MessageId.make(commandId),
+            usageLimitContinuationOfRunId: runId,
+            text: "Continue where you left off.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "agent",
+            creationSource: "server",
+            [limitFailover]: true,
+          } as const;
+          const [candidate] = yield* projectionStore
+            .getLimitRecoveryCandidates({
+              threadId,
+              now,
+              autoResume: false,
+              snooze: false,
+            })
+            .pipe(mapDispatchError(command));
+          if (!candidate?.canFailover || candidate.latestRunId !== runId) return false;
+          const { thread, runs, runtimeRequests } = yield* projectionStore
+            .getThreadRecords(threadId, ["runs", "runtimeRequests"])
+            .pipe(mapDispatchError(command));
+          const run = latestExecutedRun(runs);
+          if (
+            run?.id !== runId ||
+            !run.projectModelRole ||
+            !modelSelectionsEqual(run.modelSelection, thread.modelSelection) ||
+            runtimeRequests.some((request) => request.status === "pending") ||
+            (thread.snoozedUntil != null &&
+              DateTime.toEpochMillis(thread.snoozedUntil) > DateTime.toEpochMillis(now)) ||
+            (thread.handoff && thread.handoff.state !== "failed") ||
+            isRuntimeModeAbove(thread.runtimeMode, runtimeModeCeiling?.maxRuntimeMode) ||
+            (yield* awaitsCheckpointCapture(run).pipe(mapDispatchError(command)))
+          )
+            return false;
+          const settings = yield* serverSettings.getSettings.pipe(mapDispatchError(command));
+          const adapters = yield* providerAdapters.list();
+          const providers = (yield* providerRegistry.value.getProviders).filter((p) =>
+            adapters.includes(p.instanceId),
+          );
+          const context = { settings, providers, projectId: thread.projectId };
+          const chat =
+            thread.projectChat ??
+            (yield* projectChatSettings(thread.projectId).pipe(mapDispatchError(command)));
+          const candidates = resolveProjectRoleModels({
+            ...context,
+            chat,
+            role: run.projectModelRole,
+          });
+          const { selection } = selectEligibleProjectModel({
+            ...context,
+            candidates,
+            tried: triedProjectModels(run, runs),
+            now: DateTime.toEpochMillis(now),
+          });
+          if (!selection) return false;
+          yield* dispatchWithReceiptEffect({ ...command, modelSelection: selection });
+          return true;
+        }),
+      ),
+    );
+  });
+
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
@@ -20833,6 +20991,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (terminal && !awaitingCapture) {
+        // Continue a delegated turn before its parent receives a terminal result.
+        if (
+          run.status === "failed" &&
+          run.projectModelRole &&
+          (yield* failoverProjectRun(threadId, run.id))
+        )
+          return;
         if (run.restartContinuationOfRunId !== undefined) {
           // Before the parent hears of the failure: a pending continuation keeps the task open.
           const retries =
@@ -21500,6 +21665,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    projectChatSettings,
+    failoverProjectRun,
     ensureProjectChat: Effect.fn("Orchestrator.ensureProjectChat")(function* (input) {
       const { projectId, commandId } = input;
       const create = { type: "thread.create", commandId } as const;
@@ -21515,9 +21682,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (existing !== null) return { threadId: existing, created: false };
           const settings = yield* serverSettings.getSettings.pipe(mapDispatchError(create));
           const providers = yield* (yield* ProviderRegistry).getProviders;
-          const modelSelection =
-            projectChatDefaults(settings, providers, projectId).primaryModel ??
-            resolveProjectDefaultProviderModelSelection(providers, settings, projectId);
+          const candidates = resolveProjectRoleModels({
+            settings,
+            providers,
+            projectId,
+            role: "primary",
+          });
+          const { selection, limited } = selectEligibleProjectModel({
+            settings,
+            providers,
+            projectId,
+            candidates,
+            now: DateTime.toEpochMillis(yield* DateTime.now),
+          });
+          const modelSelection = selection ?? limited;
           if (
             !modelSelection ||
             !resolveProjectProviderInstanceEnabled(settings, projectId, modelSelection.instanceId)

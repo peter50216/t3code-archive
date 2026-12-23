@@ -28,6 +28,7 @@ import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
@@ -210,9 +211,10 @@ describe("limitRecoveryCommand arming", () => {
   it.effect.each([
     { cancel: "after its limit", cancelStatus: "failed", resumed: false },
     { cancel: "as its limit lands", cancelStatus: "cancel_requested", resumed: false },
+    { cancel: "failover", cancelStatus: null, resumed: true },
     { cancel: "never", cancelStatus: null, resumed: true },
   ] as const)(
-    "a delegated child whose task is cancelled $cancel resumes at the reset: $resumed",
+    "recovers a limited delegated child according to its policy and cancellation state ($cancel)",
     ({ cancel, cancelStatus, resumed }) =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("claudeAgent");
@@ -235,7 +237,38 @@ describe("limitRecoveryCommand arming", () => {
           prefix: "t3-task-cancel-usage-limit-",
           name: "task-cancel-usage-limit",
           adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
-          settings: { autoResumeLimitedThreads: true },
+          providerRegistry: ProviderRegistryMock.layer([
+            {
+              instanceId,
+              driver,
+              enabled: true,
+              installed: true,
+              status: "ready",
+              version: null,
+              auth: { status: "authenticated" },
+              checkedAt: "2026-01-01T00:00:00Z",
+              models: ["claude-test", "next", "last"].map((slug) => ({
+                slug,
+                name: slug,
+                isCustom: false,
+                capabilities: null,
+              })),
+              slashCommands: [],
+              skills: [],
+            },
+          ]),
+          settings: {
+            autoResumeLimitedThreads: cancel !== "failover",
+            snoozeLimitedThreads: false,
+            providerInstances: { [instanceId]: { driver, enabled: true } },
+            projectRoleModels: {
+              review: [
+                modelSelection,
+                { instanceId, model: "next" },
+                { instanceId, model: "last" },
+              ],
+            },
+          },
           environmentDescriptor: descriptorOf(
             EnvironmentId.make("environment:task-cancel-limit"),
             "Task Cancel Limit",
@@ -321,6 +354,7 @@ describe("limitRecoveryCommand arming", () => {
             parentRunId: parentRun.id,
             parentNodeId: parentRun.rootNodeId!,
             task: "Review the change",
+            ...(cancel === "failover" && { projectModelRole: "review" as const }),
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
@@ -334,7 +368,7 @@ describe("limitRecoveryCommand arming", () => {
           const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
           const childThreadId = task.childThreadId!;
           const child = turns.find((entry) => entry.turn.threadId === childThreadId)!;
-          const childTurn = (yield* orchestrator.getThreadProjection(childThreadId))
+          const initialTurn = (yield* orchestrator.getThreadProjection(childThreadId))
             .providerTurns[0]!;
           const sweep = Effect.andThen(
             Effect.suspend(() => sweeps.get("usage-limit-recovery")!),
@@ -360,41 +394,46 @@ describe("limitRecoveryCommand arming", () => {
             yield* worker.drain();
             return result.status;
           });
-          const now = yield* DateTime.now;
+          let now = yield* DateTime.now;
           const childFailed = yield* watch(
             (event) =>
               event.type === "run.updated" &&
               event.payload.id === child.turn.runId &&
               event.payload.status === "failed",
           );
-          const hitLimit = Effect.forEach(
-            [
-              {
-                type: "provider_turn.updated",
-                driver,
-                providerTurn: { ...childTurn, status: "failed", completedAt: now },
-              },
-              {
-                type: "turn.terminal",
-                driver,
-                providerThreadId: childTurn.providerThreadId,
-                providerTurnId: childTurn.id,
-                runOrdinal: child.turn.runOrdinal,
-                failureItemOrdinal: 1,
-                status: "failed",
-                failure: {
-                  class: "usage_limit",
-                  message: "Claude usage limit reached.",
-                  code: null,
-                  retryable: null,
-                  resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })),
+          const fail = (child: (typeof turns)[number], childTurn: typeof initialTurn) =>
+            Effect.forEach(
+              [
+                {
+                  type: "provider_turn.updated",
+                  driver,
+                  providerTurn: { ...childTurn, status: "failed", completedAt: now },
                 },
-                threadDisposition: "reusable",
-              },
-            ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
-            (event) => Queue.offer(child.events, event),
-            { discard: true },
-          );
+                {
+                  type: "turn.terminal",
+                  driver,
+                  providerThreadId: childTurn.providerThreadId,
+                  providerTurnId: childTurn.id,
+                  runOrdinal: child.turn.runOrdinal,
+                  failureItemOrdinal: 1,
+                  status: "failed",
+                  failure: {
+                    class: "usage_limit",
+                    message: "Claude usage limit reached.",
+                    code: null,
+                    retryable: null,
+                    ...(cancel === "failover"
+                      ? {}
+                      : { resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })) }),
+                  },
+                  threadDisposition: "reusable",
+                },
+              ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
+              (event) => Queue.offer(child.events, event),
+              { discard: true },
+            );
+          let started = cancel === "failover" ? yield* turnRunning() : undefined;
+          const hitLimit = fail(child, initialTurn);
           let cancelled: string | null = null;
           if (cancel === "as its limit lands") {
             limitInFlight = hitLimit;
@@ -403,8 +442,49 @@ describe("limitRecoveryCommand arming", () => {
             yield* hitLimit;
           }
           yield* Fiber.join(childFailed);
+          // The same account retains a delegated launch for its 30-second observation window.
+          if (cancel === "failover") yield* TestClock.adjust("30 seconds");
           yield* worker.drain();
           yield* sweep;
+          if (cancel === "failover") {
+            for (const model of ["next", "last"]) {
+              yield* Fiber.join(started!);
+              const projection = yield* orchestrator.getThreadProjection(childThreadId);
+              const latest = projection.runs.at(-1)!;
+              assert.equal(latest.modelSelection.model, model);
+              assert.equal(latest.projectModelRole, "review");
+              const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+              assert.lengthOf(parent.subagents, 1);
+              assert.isNull(parent.subagents[0]!.result);
+              assert.equal(
+                yield* orchestrator.failoverProjectRun(
+                  childThreadId,
+                  latest.usageLimitContinuationOfRunId!,
+                ),
+                false,
+              );
+              const failed = yield* watch(
+                (event) =>
+                  event.type === "run.updated" &&
+                  event.payload.id === latest.id &&
+                  event.payload.status === "failed",
+              );
+              assert.equal(turns.at(-1)?.turn.runId, latest.id);
+              started = model === "next" ? yield* turnRunning() : undefined;
+              const turn = projection.providerTurns.find(
+                (item) => item.runAttemptId === latest.activeAttemptId,
+              );
+              assert.isDefined(turn);
+              now = yield* DateTime.now;
+              yield* fail(turns.at(-1)!, turn);
+              yield* Fiber.join(failed);
+              yield* TestClock.adjust("30 seconds");
+              yield* worker.drain();
+              yield* sweep;
+            }
+            assert.lengthOf((yield* orchestrator.getThreadProjection(childThreadId)).runs, 3);
+            return;
+          }
           if (cancel === "after its limit") cancelled = yield* cancelTask;
           if (cancel === "never") {
             const sibling = { ...delegation, commandId: CommandId.make("waiting-sibling") };
