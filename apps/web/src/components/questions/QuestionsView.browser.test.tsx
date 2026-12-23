@@ -246,6 +246,11 @@ describe("QuestionsView", () => {
     );
   }
 
+  // Vitest advances fake timers while it waits for a browser click to finish.
+  function startTimedPick(chip: ReturnType<Screen["getByRole"]>) {
+    return act(() => (chip.element() as HTMLButtonElement).click());
+  }
+
   function advance(ms: number) {
     return act(async () => {
       await vi.advanceTimersByTimeAsync(ms);
@@ -257,7 +262,7 @@ describe("QuestionsView", () => {
     await using screen = await render(dockFor("away"));
     using _timers = fakeTimers();
     const chip = screen.getByRole("button", { name: /SQLite/ });
-    await chip.click();
+    await startTimedPick(chip);
     await expect.element(chip).toHaveAccessibleName(/Undo.*3s/);
     await screen.rerender(null);
     await advance(2000);
@@ -313,7 +318,7 @@ describe("QuestionsView", () => {
     await advance(3000);
     await first.click();
     await advance(2000);
-    await screen.getByRole("button", { name: /Postgres/ }).click();
+    await startTimedPick(screen.getByRole("button", { name: /Postgres/ }));
     await advance(2999);
     expect(state.commands).toEqual([]);
     await advance(1);
