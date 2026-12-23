@@ -34,6 +34,7 @@ import { groupStaffs, type ProjectStatus } from "../chat/projectStatus";
 import { Button } from "../ui/button";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
+import { SidebarSettlementButton } from "./SidebarSettlementButton";
 
 interface StaffProps {
   chats: ReadonlyMap<string, EnvironmentThreadShell>;
@@ -132,6 +133,12 @@ function StaffRow({
   const settle = useOrchestrationCommand(threadEnvironment.settle);
   const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
   const settled = key && chats.get(key)?.settledAt;
+  const isClosed = Boolean(settled || project.archivedAt);
+  const closeStaff = async () => {
+    if (threadId) await settle({ environmentId, input: { threadId } });
+    // Before the first chat, only the project can store the closed state.
+    else await update({ environmentId, input: { projectId: project.id, archived: true } });
+  };
   const reopen = async () => {
     if (threadId && settled) {
       await unsettle({ environmentId, input: { threadId, reason: "user" } });
@@ -176,9 +183,7 @@ function StaffRow({
         [
           { id: "rename", label: gt`Rename` },
           { id: "scope", label: gt`Edit scope` },
-          settled || project.archivedAt
-            ? { id: "reopen", label: gt`Reopen` }
-            : { id: "settle", label: gt`Settle` },
+          isClosed ? { id: "reopen", label: gt`Reopen` } : { id: "settle", label: gt`Settle` },
           { id: "delete", label: gt`Delete`, destructive: true },
         ],
         position,
@@ -192,9 +197,7 @@ function StaffRow({
         edit({ ...ref, kind: picked.value });
         break;
       case "settle":
-        if (threadId) await settle({ environmentId, input: { threadId } });
-        // Before the first chat, only the project can store the closed state.
-        else await update({ environmentId, input: { projectId: project.id, archived: true } });
+        await closeStaff();
         break;
       case "reopen":
         await reopen();
@@ -215,7 +218,7 @@ function StaffRow({
   return (
     <>
       <div
-        className="min-w-0"
+        className="group/sidebar-row relative flex min-w-0"
         onKeyDown={canManage ? openContextMenuFromKeyboard : undefined}
         onContextMenu={(event) => {
           if (!canManage) return;
@@ -238,6 +241,20 @@ function StaffRow({
           >
             {name}
           </SidebarMenuButton>
+        )}
+        {canManage && (
+          <SidebarSettlementButton
+            settled={isClosed}
+            label={isClosed ? gt`Reopen` : gt`Settle`}
+            className="pointer-events-none absolute inset-y-0 right-0 shrink-0 opacity-0 transition-opacity focus-visible:pointer-events-auto focus-visible:static focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              if (isClosed) void reopen();
+              else void closeStaff();
+            }}
+          />
         )}
       </div>
       {key && workerRows.get(key)}
