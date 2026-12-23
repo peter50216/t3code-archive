@@ -1295,7 +1295,8 @@ it("a delegated thread names its source by the environment's current name in bot
       title: "Parent",
     },
   } as const;
-  using _environment = installFakeEnvironment([delegated]);
+  const parent = { ...threadWithHistory("parent", 1), title: "Project Chat", projectChat: {} };
+  using _environment = installFakeEnvironment([delegated, parent]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -1311,6 +1312,7 @@ it("a delegated thread names its source by the environment's current name in bot
   });
 
   await expect.element(page.getByText("Subagent of")).toBeVisible();
+  await expect.element(page.getByText(/render · Project Chat on Render scenarios/)).toBeVisible();
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");

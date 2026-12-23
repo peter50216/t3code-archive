@@ -1,3 +1,4 @@
+import { standaloneThreadTitle } from "@t3tools/shared/projectChatTitle";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -614,6 +615,18 @@ function createPromptHistoryReader(input: {
   };
 }
 
+function useParentThreadTitle(ref: ScopedThreadRef | null) {
+  const title = useQuietThreadShellSelector(ref, selectShellTitle);
+  const projectChat = useQuietThreadShellSelector(ref, selectShellProjectChat);
+  const projectId = useQuietThreadShellSelector(ref, selectShellProjectId);
+  const project = useProject(
+    ref && projectChat && projectId ? scopeProjectRef(ref.environmentId, projectId) : null,
+  );
+  return title === null ? null : standaloneThreadTitle({ title, projectChat }, project?.title);
+}
+
+const selectShellProjectChat = (shell: EnvironmentThreadShell | null) => shell?.projectChat;
+const selectShellProjectId = (shell: EnvironmentThreadShell | null) => shell?.projectId;
 const selectShellTitle = (shell: EnvironmentThreadShell | null) => shell?.title ?? null;
 const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
@@ -1137,10 +1150,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     return scopeThreadRef(parentSubagentEnvironmentId, parentSubagentThreadId);
   })();
-  const parentSubagentTitle = useQuietThreadShellSelector(
-    parentSubagentThreadRef,
-    selectShellTitle,
-  );
+  const parentSubagentTitle = useParentThreadTitle(parentSubagentThreadRef);
   // Workflow threads open with a script; their replacement plan lives on the parent's coordinator row.
   const workflowOpeningParentId =
     serverProjection === null
@@ -1173,7 +1183,7 @@ export default function ChatView(props: ChatViewProps) {
       ? null
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
-  const delegatedFromTitle = useQuietThreadShellSelector(delegatedFromRef, selectShellTitle);
+  const delegatedFromTitle = useParentThreadTitle(delegatedFromRef);
   const contextThreadId = activeThread ? sideChatContextThreadId(activeThread.lineage) : null;
   const sideChatParentRef =
     contextThreadId === null ? null : scopeThreadRef(environmentId, contextThreadId);
