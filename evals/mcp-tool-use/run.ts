@@ -397,7 +397,9 @@ export const McpToolUseCase = Schema.Struct({
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
-    projectChat: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literal("staff")])),
+    projectChat: Schema.optional(
+      Schema.Union([Schema.Boolean, Schema.Literals(["staff", "chief"])]),
+    ),
     precedingScheduledResponse: Schema.optional(Schema.String),
     remoteQuestion: Schema.optional(
       Schema.Struct({
@@ -1349,8 +1351,8 @@ export const buildMessages = (sample: Sample) => {
           exchanges: [],
           tasks: [],
           references: [],
-          ...(testCase.setup.projectChat === "staff" && {
-            scoped: true,
+          chief: testCase.setup.projectChat === "chief",
+          ...(typeof testCase.setup.projectChat === "string" && {
             projects: [
               {
                 projectId: Contracts.ProjectId.make("acme-app"),
