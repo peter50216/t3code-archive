@@ -1,4 +1,7 @@
+import * as Digest from "effect/crypto/Digest";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
+  CHIEF_PROJECT_ID,
   STAFF_PROJECT_ID_PREFIX,
   type ProjectCreateStaffInput,
   CommandId,
@@ -112,6 +115,8 @@ export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCrea
 
 export type NamedProjectError = NamedProjectFolderError | NamedProjectCreateError;
 
+type CoordinatorKey = "chief" | { readonly sourceProjectId: ProjectId };
+
 export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
   {
@@ -120,6 +125,7 @@ export class ManagedProjectFolders extends Context.Service<
     readonly settledScratchRoot: Effect.Effect<Option.Option<string>>;
     readonly createStaffProject: (
       input: ProjectCreateStaffInput,
+      key?: CoordinatorKey,
     ) => Effect.Effect<ProjectId, NamedProjectError>;
     readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
@@ -330,36 +336,74 @@ const make = Effect.gen(function* () {
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError((cause) => new ScratchFolderError({ folder, cause })));
 
+  const digest = yield* Digest.Digest;
+  const coordinatorLocks = yield* KeyedLock.make<ProjectId>();
   const createStaffProject = Effect.fn("ManagedProjectFolders.createStaffProject")(function* (
     input: ProjectCreateStaffInput,
+    key?: CoordinatorKey,
   ) {
     const root = ProjectService.staffFolderRoot(config.baseDir, path);
     const folderError = (cause: unknown) => new NamedProjectFolderError({ folder: root, cause });
-    const id = yield* random.uuidV4().pipe(Effect.mapError(folderError));
-    const projectId = ProjectId.make(STAFF_PROJECT_ID_PREFIX + id);
-    const workspaceRoot = path.join(root, id);
-    yield* fileSystem.makeDirectory(root, { recursive: true }).pipe(Effect.mapError(folderError));
-    const stat = yield* fileSystem.lstat(root).pipe(Effect.mapError(folderError));
-    if (stat.type !== "Directory") return yield* folderError("Expected a dedicated directory.");
-    const repository = yield* gitWorkflow.repositoryRoot(root).pipe(
-      Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
-      Effect.mapError(folderError),
+    const projectId =
+      key === "chief"
+        ? CHIEF_PROJECT_ID
+        : key
+          ? ProjectId.make(
+              STAFF_PROJECT_ID_PREFIX +
+                "project-" +
+                (yield* digest
+                  .digestHex(Digest.sha256, new TextEncoder().encode(key.sourceProjectId))
+                  .pipe(Effect.mapError(folderError))),
+            )
+          : ProjectId.make(
+              STAFF_PROJECT_ID_PREFIX + (yield* random.uuidV4().pipe(Effect.mapError(folderError))),
+            );
+    const id = projectId.slice(STAFF_PROJECT_ID_PREFIX.length);
+    return yield* coordinatorLocks.withLock(
+      projectId,
+      Effect.gen(function* () {
+        if (
+          key &&
+          Option.isSome(yield* projects.getById(projectId).pipe(Effect.mapError(folderError)))
+        )
+          return projectId;
+        const workspaceRoot = path.join(root, id);
+        yield* fileSystem
+          .makeDirectory(root, { recursive: true })
+          .pipe(Effect.mapError(folderError));
+        const stat = yield* fileSystem.lstat(root).pipe(Effect.mapError(folderError));
+        if (stat.type !== "Directory") return yield* folderError("Expected a dedicated directory.");
+        const repository = yield* gitWorkflow.repositoryRoot(root).pipe(
+          Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
+          Effect.mapError(folderError),
+        );
+        if (repository !== null)
+          return yield* folderError("The Staff folder is inside a repository.");
+        yield* fileSystem
+          .makeDirectory(workspaceRoot, { recursive: !!key })
+          .pipe(Effect.mapError(folderError));
+        if (
+          (yield* fileSystem.lstat(workspaceRoot).pipe(Effect.mapError(folderError))).type !==
+          "Directory"
+        )
+          return yield* folderError("Expected a dedicated directory.");
+        yield* projects
+          .create({
+            ...input,
+            [ProjectService.managedStaff]: true,
+            projectId,
+            commandId: CommandId.make("server:staff:create:" + id),
+            workspaceRoot,
+          })
+          .pipe(
+            Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
+            Effect.onError(() =>
+              key ? Effect.void : fileSystem.remove(workspaceRoot).pipe(Effect.ignore),
+            ),
+          );
+        return projectId;
+      }),
     );
-    if (repository !== null) return yield* folderError("The Staff folder is inside a repository.");
-    yield* fileSystem.makeDirectory(workspaceRoot).pipe(Effect.mapError(folderError));
-    yield* projects
-      .create({
-        ...input,
-        [ProjectService.managedStaff]: true,
-        projectId,
-        commandId: CommandId.make("server:staff:create:" + id),
-        workspaceRoot,
-      })
-      .pipe(
-        Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
-        Effect.onError(() => fileSystem.remove(workspaceRoot).pipe(Effect.ignore)),
-      );
-    return projectId;
   });
 
   const ensureScratchProject: ManagedProjectFolders["Service"]["ensureScratchProject"] = Effect.gen(

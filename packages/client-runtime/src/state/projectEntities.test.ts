@@ -1,10 +1,11 @@
-import { EnvironmentId, ProjectId, type ServerConfig } from "@t3tools/contracts";
+import { CHIEF_PROJECT_ID, EnvironmentId, ProjectId, type ServerConfig } from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
-import { createEnvironmentProjectAtoms } from "./projectEntities.ts";
+import { scopeThreadShell } from "./models.ts";
+import { coordinatorThreadTitles, createEnvironmentProjectAtoms } from "./projectEntities.ts";
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
 const staffId = ProjectId.make("t3:staff:one");
@@ -19,6 +20,7 @@ function makeHarness(withConfig = true) {
       projects: [
         { ...v2Project, id: ProjectId.make("t3:staff:two") },
         { ...v2Project, id: staffId },
+        { ...v2Project, id: CHIEF_PROJECT_ID, title: "Chief" },
         { ...v2Project, title: "No project" },
         {
           ...v2Project,
@@ -64,12 +66,37 @@ function makeHarness(withConfig = true) {
   return { registry: AtomRegistry.make(), projects, configAtom, snapshotAtom, catalogValueAtom };
 }
 
+it("labels Chief and Staffs without changing ordinary mobile rows or mixing environments", () => {
+  const { registry, projects } = makeHarness();
+  try {
+    const coordinator = (projectId: ProjectId) =>
+      scopeThreadShell(environmentId, { ...v2ThreadShell, projectId, projectChat: {} });
+    const ordinary = scopeThreadShell(environmentId, v2ThreadShell);
+    const rows = coordinatorThreadTitles(
+      [coordinator(CHIEF_PROJECT_ID), coordinator(staffId), ordinary],
+      registry.get(projects.coordinatorProjectsAtom),
+      { chief: "Chief", staffs: "Staffs" },
+    );
+    expect(rows.map((row) => row.title)).toEqual([
+      "Chief",
+      "Staffs · " + v2Project.title,
+      ordinary.title,
+    ]);
+    expect(rows[2]).toBe(ordinary);
+  } finally {
+    registry.dispose();
+  }
+});
+
 describe("project scratch identity", () => {
   it("updates a loaded project when config arrives, preserving unrelated projects and snapshots", () => {
     const { registry, projects, configAtom, snapshotAtom } = makeHarness();
     try {
       const initial = registry.get(projects.projectsAtom);
-      expect(initial.some((project) => project.id === staffId)).toBe(false);
+      expect(
+        initial.some((project) => project.id === staffId || project.id === CHIEF_PROJECT_ID),
+      ).toBe(false);
+      expect(registry.get(projects.chiefProjectAtom(environmentId))?.title).toBe("Chief");
       expect(
         registry.get(projects.staffProjectsAtom(environmentId)).map((project) => project.id),
       ).toEqual(["t3:staff:two", staffId]);

@@ -1,4 +1,4 @@
-import { isStaffProjectId } from "@t3tools/contracts";
+import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationProjectShell,
@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
-import type { EnvironmentProject } from "./models.ts";
+import type { EnvironmentThreadShell, EnvironmentProject } from "./models.ts";
 import { scopeProject } from "./models.ts";
 import { isScratchProject } from "./projects.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
@@ -18,6 +18,31 @@ import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } fro
 const EMPTY_PROJECTS: ReadonlyArray<OrchestrationProjectShell> = Object.freeze([]);
 const EMPTY_SCOPE: readonly ProjectId[] = Object.freeze([]);
 const EMPTY_PROJECT_INDEX: ReadonlyMap<ProjectId, OrchestrationProjectShell> = new Map();
+
+export function coordinatorThreadTitles(
+  threads: readonly EnvironmentThreadShell[],
+  coordinators: ReadonlyMap<string, OrchestrationProjectShell>,
+  labels: { chief: string; staffs: string },
+) {
+  if (!coordinators.size) return threads;
+  const result: EnvironmentThreadShell[] = [];
+  for (const thread of threads) {
+    if (!thread.projectChat) {
+      result.push(thread);
+      continue;
+    }
+    const project = coordinators.get(projectKey(thread));
+    if (project?.archivedAt) continue;
+    result.push({
+      ...thread,
+      title:
+        thread.projectId === CHIEF_PROJECT_ID
+          ? labels.chief
+          : labels.staffs + " · " + (project?.title ?? thread.title),
+    });
+  }
+  return result;
+}
 
 export function createEnvironmentProjectAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
@@ -47,9 +72,17 @@ export function createEnvironmentProjectAtoms(input: {
     }),
   );
 
+  const chiefProjectAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(environmentProjectIndexAtom(environmentId)).get(CHIEF_PROJECT_ID) ?? null,
+    ),
+  );
+
   const staffProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) =>
-      get(allProjectsAtom(environmentId)).filter((project) => isStaffProjectId(project.id)),
+      get(allProjectsAtom(environmentId)).filter(
+        (project) => project.id !== CHIEF_PROJECT_ID && isStaffProjectId(project.id),
+      ),
     ),
   );
 
@@ -158,6 +191,17 @@ export function createEnvironmentProjectAtoms(input: {
     return previousProjects;
   }).pipe(Atom.withLabel("environment-project-list"));
 
+  const coordinatorProjectsAtom = Atom.make((get) => {
+    const coordinators = new Map<string, OrchestrationProjectShell>();
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      for (const project of get(allProjectsAtom(environmentId))) {
+        if (isStaffProjectId(project.id))
+          coordinators.set(projectKey({ environmentId, projectId: project.id }), project);
+      }
+    }
+    return coordinators;
+  });
+
   const projectConfigsReadyAtom = Atom.make((get) => {
     const catalog = get(input.catalogValueAtom);
     if (!catalog.isReady) return false;
@@ -170,6 +214,8 @@ export function createEnvironmentProjectAtoms(input: {
   }).pipe(Atom.withLabel("environment-project-configs-ready"));
 
   return {
+    coordinatorProjectsAtom,
+    chiefProjectAtom,
     staffProjectsAtom,
     staffThreadIdAtom: (ref: ScopedProjectRef) => staffThreadIdFamily(projectKey(ref)),
     staffScopedProjectIdsAtom: (ref: ScopedProjectRef) => staffScopeFamily(projectKey(ref)),

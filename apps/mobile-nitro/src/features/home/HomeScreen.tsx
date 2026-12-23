@@ -1,3 +1,4 @@
+import { coordinatorThreadTitles } from "@t3tools/client-runtime/state/projects";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -635,7 +636,18 @@ function ChatsContent() {
     focused,
   );
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);
-  const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const coordinators = useAtomValueWhileVisible(
+    environmentProjects.coordinatorProjectsAtom,
+    focused,
+  );
+  const threads = useMemo(
+    () =>
+      coordinatorThreadTitles(withLaunchingThreads(shells, launching), coordinators, {
+        chief: m(msg("Chief")),
+        staffs: m(msg("Staffs")),
+      }),
+    [shells, launching, coordinators, m],
+  );
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
       ? `${draft.environmentId}:${draft.threadId}`

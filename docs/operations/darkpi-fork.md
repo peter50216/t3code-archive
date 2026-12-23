@@ -102,14 +102,16 @@ The command opens the database read-only. The JSON contains local identifiers an
 - `projectChatBytes` counts a subset of `attemptTurnNotesBytes`. Do not add them together. Use `projectChatHandoff` to group fresh sessions by reason.
 - The byte counters exclude provider instructions, native history, and later handoffs. They cannot establish the token cost of a user's own words.
 
-## 5. Try a project chat
+## 5. Coordinate work with Chief and Staffs
 
-Open a new draft in a project and select **Start project chat**.
-The chat copies your draft text into the composer. Send it when you are ready.
-The coordinator updates the project focus as your goal becomes clear or changes.
-You can edit or clear the focus in the chat settings.
+Open **Projects** in the sidebar. Select **Chief** to coordinate work across this environment.
+Chief sends work to a Staff. For a small one-time task, Chief can send a worker directly to a project.
 
-In **Settings > Threads > Project chat defaults**, choose the coordinator, fallback, worker and review models for this server.
+Select **New Staff** to give a Staff a title and a project scope.
+Select one project for a single-project Staff. Leave the scope empty to include all projects.
+Existing project chats appear under **Staffs** with their original thread links, messages, workers, focus, decisions and links.
+
+In **Settings > Threads > Coordinator defaults**, choose the coordinator, fallback, worker and review models for this server.
 Use the chat settings to override individual models or restore their global defaults.
 The coordinator can select another model or a linked machine for a task.
 The chat checks reported quota before a send. It does not retry a failed turn on another model.
@@ -123,10 +125,9 @@ The shared inbox still lists questions that let the agent continue.
 
 The coordinator reviews results when the last async worker from a turn finishes.
 It can request an earlier wake for an individual worker with `wakeImmediately: true` in `delegate_task`.
-Other threads can send messages to the project chat with `t3_thread_send`. Its own workers report through task completion.
+Other threads can send messages to a Staff with `t3_thread_send`. Its own workers report through task completion.
 After an hour of inactivity, the next message or worker wake starts a new provider session.
-The project chat keeps the visible history. The new session gets a short brief, which can omit details.
+The Staff keeps the visible history. The new session gets a short brief, which can omit details.
 The limit on the brief does not limit what a worker spends.
 
-Open project chat settings and select **Use as a regular thread** to remove the shortcut and settings.
-This keeps the messages and worker threads. Archiving the chat also releases its place in the project.
+Use the Staff menu to settle or archive a Staff. Select **Show archived** to reopen or unarchive it.

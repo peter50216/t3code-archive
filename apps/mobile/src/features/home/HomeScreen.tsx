@@ -1,3 +1,5 @@
+import { environmentProjects } from "../../state/projects";
+import { coordinatorThreadTitles } from "@t3tools/client-runtime/state/projects";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { threadGroupHeadingPermissions } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
@@ -529,6 +531,15 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const coordinators = useAtomValue(environmentProjects.coordinatorProjectsAtom);
+  const threads = useMemo(
+    () =>
+      coordinatorThreadTitles(props.threads, coordinators, {
+        chief: gt`Chief`,
+        staffs: gt`Staffs`,
+      }),
+    [props.threads, coordinators, gt],
+  );
   const {
     layout: threadListLayout,
     items: threadListItems,
@@ -536,7 +547,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: props.threads,
+    threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,

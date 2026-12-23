@@ -1,3 +1,4 @@
+import { createStaff } from "./project/Coordinators.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -4610,25 +4611,11 @@ const layerWsRpc = (
             }),
           [WS_METHODS.projectsCreateStaff]: Effect.fn("Projects.createStaff")(
             function* (input) {
-              const projectId = yield* managedFolders.createStaffProject(input);
-              const { threadId } = yield* orchestrationEngine
-                .ensureProjectChat({
-                  projectId,
-                  commandId: yield* serverCommandId("staff-chat"),
-                  runtimeMode: "full-access",
-                  interactionMode: "default",
-                })
-                .pipe(
-                  Effect.onError(() =>
-                    projectService
-                      .delete({
-                        projectId,
-                        commandId: CommandId.make("server:staff:rollback:" + projectId),
-                      })
-                      .pipe(Effect.ignore({ log: true })),
-                  ),
-                );
-              return { projectId, threadId };
+              return yield* createStaff(input, {
+                commandId: yield* serverCommandId("staff-chat"),
+                runtimeMode: "full-access",
+                interactionMode: "default",
+              });
             },
             Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
             Effect.mapError(

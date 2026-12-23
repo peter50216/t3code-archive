@@ -1,3 +1,4 @@
+import { MessagesSquareIcon } from "lucide-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -47,6 +48,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  CHIEF_PROJECT_ID,
   isStaffProjectId,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -1966,6 +1968,28 @@ function OpenCommandPaletteDialog(props: {
       !readEnvironmentScope(option.environmentId, AuthOrchestrationOperateScope)
     )
       continue;
+    const chief = readVisibleThreadShells().find(
+      (thread) =>
+        thread.environmentId === option.environmentId &&
+        thread.projectId === CHIEF_PROJECT_ID &&
+        thread.projectChat &&
+        !thread.archivedAt,
+    );
+    if (chief)
+      actionItems.push({
+        kind: "action",
+        value: "action:chief:" + option.environmentId,
+        searchTerms: ["chief", option.label],
+        title: gt`Chief`,
+        description: option.label,
+        icon: <MessagesSquareIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(chief.environmentId, chief.id)),
+          });
+        },
+      });
     actionItems.push({
       kind: "action",
       value: "action:new-staff:" + option.environmentId,

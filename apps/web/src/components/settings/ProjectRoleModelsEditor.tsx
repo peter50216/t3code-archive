@@ -96,7 +96,7 @@ export function ProjectRoleModelsEditor({
 }) {
   const gt = useGT();
   const labels = {
-    primary: gt`Project chat`,
+    primary: gt`Coordinator`,
     worker: gt`Worker`,
     implementation: gt`Implementation`,
     research: gt`Research`,
@@ -137,9 +137,9 @@ export function ProjectRoleModelsEditor({
               : models === global.worker
                 ? gt`Global worker`
                 : models === value.primary
-                  ? gt`Project chat`
+                  ? gt`Coordinator`
                   : models === global.primary
-                    ? gt`Global project chat`
+                    ? gt`Global coordinator`
                     : null;
         const entries = models.map((model) => {
           const key = JSON.stringify([model.instanceId, model.model]);

@@ -472,8 +472,8 @@ export const ChatHeader = memo(function ChatHeader({
         <Button
           size="icon"
           variant="ghost-muted"
-          aria-label={gt`Project chat settings`}
-          title={gt`Project chat settings`}
+          aria-label={gt`Coordinator settings`}
+          title={gt`Coordinator settings`}
           onClick={onOpenProjectChatSettings}
         >
           <Settings2Icon />

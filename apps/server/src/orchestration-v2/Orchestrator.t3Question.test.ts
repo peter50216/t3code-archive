@@ -498,6 +498,29 @@ const failureMessage = (exit: Exit.Exit<unknown, unknown>) => {
   return Exit.isFailure(exit) ? String(exit.cause) : "";
 };
 
+it.effect("Chief prefers Staffs and limits direct delegation to lightweight tasks", () =>
+  Effect.gen(function* () {
+    const note = projectChatNote(
+      {},
+      { chief: true, projects: [], tasks: [], references: [], exchanges: [], checks: 0 },
+      yield* DateTime.now,
+    );
+    for (const rule of [
+      "Never inspect files or run shell commands",
+      "Prefer delegation to a Staff",
+      "t3_project_list",
+      "t3_project_chat_ensure",
+      "t3_staff_create",
+      "scopedProjectIds",
+      "t3_thread_send",
+      "Only for lightweight one-off tasks",
+      "async delegate_task",
+      "target.projectId",
+    ])
+      assert.include(note, rule);
+  }),
+);
+
 it.effect("bounds the project memory index after JSON escaping and omits empty memory", () =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;

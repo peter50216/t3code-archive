@@ -356,10 +356,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "project-chat-models",
-    title: msg("Project chat defaults"),
+    title: msg("Coordinator defaults"),
     to: "/settings/threads",
     scope: "project-defaults",
-    searchTerms: [msg("project chat coordinator fallback worker review models")],
+    searchTerms: [msg("chief staffs coordinator fallback worker review models")],
   },
   {
     id: "fallback-model",

@@ -1007,7 +1007,9 @@ export interface ProjectionStoreV2Shape {
     scratchRoots?: readonly [string, string],
     scopedProjectIds?: readonly ProjectId[],
   ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
-  readonly listStaffChats: () => Effect.Effect<ReadonlyArray<StaffChatRow>, ProjectionStoreV2Error>;
+  readonly listStaffChats: (
+    legacy?: boolean,
+  ) => Effect.Effect<ReadonlyArray<StaffChatRow>, ProjectionStoreV2Error>;
   readonly findProjectChat: (
     projectId: ProjectId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
@@ -14253,7 +14255,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
            WHERE m.thread_id = t.thread_id AND m.role = 'assistant' AND m.streaming = 0
            ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1) AS answer
         FROM orchestration_v2_projection_threads t
-        WHERE t.thread_id IN (SELECT value FROM json_each(${pinList})) AND t.project_id = ${thread.projectId}
+        WHERE t.thread_id IN (SELECT value FROM json_each(${pinList})) AND (t.project_id = ${thread.projectId}
+          ${scopedProjectIds?.length ? sql`OR t.project_id IN (SELECT value FROM json_each(${encodeIdList(scopedProjectIds)}))` : sql``})
           AND t.thread_id != ${thread.id} AND ${activeListedShellSql}
         LIMIT 4
       `;
@@ -14277,13 +14280,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
-    const listStaffChats = Effect.fn("ProjectionStore.listStaffChats")(function* () {
+    const listStaffChats = Effect.fn("ProjectionStore.listStaffChats")(function* (legacy = false) {
       return yield* sql<StaffChatRow>`
         SELECT t.project_id AS "projectId", t.thread_id AS "threadId",
           json_extract(t.payload_json, '$.projectChat.focus') AS focus,
           json_extract(t.payload_json, '$.settledAt') IS NOT NULL AS settled
         FROM orchestration_v2_projection_threads t
-        WHERE t.project_id GLOB ${STAFF_PROJECT_ID_PREFIX + "*"} AND ${activeListedShellSql}
+        WHERE (t.project_id GLOB ${STAFF_PROJECT_ID_PREFIX + "*"}) = ${legacy ? 0 : 1} AND ${activeListedShellSql}
           AND json_type(t.payload_json, '$.projectChat') = 'object'
       `;
     }, Effect.mapError(shellSnapshotReadError));
