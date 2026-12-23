@@ -276,6 +276,10 @@ it("keeps delegated requests and unseen results visible after the project chat g
   const failure = worker("failed", chat, "failed");
   const done = worker("done", chat, "completed");
   const summary = (...workers: Thread[]) => projectStatuses([chat, ...workers], {}).get(key);
+  expect(projectStatuses([{ ...chat, runningSubagentCount: 1 }], {}).get(key)).toMatchObject({
+    kind: "working",
+    count: 1,
+  });
   expect(summary(first, nested)).toMatchObject({ kind: "working", count: 2 });
   expect(summary(first, nested, failure)).toMatchObject({ kind: "failed" });
   expect(summary(first, { ...nested, openQuestionCount: 2 }, failure)).toMatchObject({

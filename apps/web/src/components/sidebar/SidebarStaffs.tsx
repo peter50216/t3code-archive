@@ -20,6 +20,7 @@ import { MessagesSquareIcon, PlusIcon } from "lucide-react";
 import { threadEnvironment } from "~/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useState, type ReactNode } from "react";
+import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readThreadShells } from "~/state/entities";
@@ -92,6 +93,7 @@ export function SidebarStaffs({
           </section>
         )),
       )}
+      <div className="mt-auto" />
       {settledCount > 0 && (
         <>
           <h2 className="relative mx-0.5 h-8">
@@ -131,41 +133,32 @@ function ChiefRow({ label, ...props }: StaffProps & { label: string | undefined 
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const chief = useAtomValue(environmentProjects.chiefProjectAtom(props.environmentId));
   if (!props.canOperate && !chief) return null;
-  const actions = (
-    <>
-      {label && (
-        <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{label}</span>
-      )}
-      {props.canOperate && (
-        <span
-          className={
-            chief && !isMobile
-              ? "pointer-events-none opacity-0 group-hover/chief:pointer-events-auto group-hover/chief:opacity-100 group-focus-within/chief:pointer-events-auto group-focus-within/chief:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
-              : undefined
-          }
-        >
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            title={gt`New Staff`}
-            aria-label={gt`New Staff`}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              if (isMobile) setOpenMobile(false);
-              edit({ kind: "create", environmentId: props.environmentId });
-            }}
-          >
-            <PlusIcon />
-          </Button>
-        </span>
-      )}
-    </>
+  const create = props.canOperate && (
+    <Button
+      size="icon-sm"
+      variant="ghost-muted"
+      title={gt`New Staff`}
+      aria-label={gt`New Staff`}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (isMobile) setOpenMobile(false);
+        edit({ kind: "create", environmentId: props.environmentId });
+      }}
+    >
+      <PlusIcon />
+    </Button>
+  );
+  const environment = label && (
+    <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{label}</span>
   );
   return chief ? (
-    <StaffRow {...props} project={chief} actions={actions} />
+    <StaffRow {...props} project={chief} environment={environment} create={create} />
   ) : (
-    <div className="flex items-center justify-end gap-1">{actions}</div>
+    <div className="flex items-center justify-end gap-1">
+      {environment}
+      {create}
+    </div>
   );
 }
 
@@ -178,8 +171,13 @@ function StaffRow({
   statuses,
   chats,
   workerRows,
-  actions,
-}: StaffProps & { project: OrchestrationProjectShell; actions?: ReactNode }) {
+  environment,
+  create,
+}: StaffProps & {
+  project: OrchestrationProjectShell;
+  environment?: ReactNode;
+  create?: ReactNode;
+}) {
   const gt = useGT();
   const m = useMessages();
   const route = useNavigate();
@@ -190,7 +188,8 @@ function StaffRow({
   const threadId = useAtomValue(environmentProjects.staffThreadIdAtom(ref));
   const thread = threadId && scopeThreadRef(environmentId, threadId);
   const key = thread && scopedThreadKey(thread);
-  const status = key && statuses.get(key);
+  const status = key ? statuses.get(key) : undefined;
+  const { isMobile } = useSidebarMobile();
   const settle = useOrchestrationCommand(threadEnvironment.settle);
   const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
   const settled = key && isStaffChatSettled(chats.get(key));
@@ -267,23 +266,33 @@ function StaffRow({
         await removeStaff();
     }
   };
+  const quickSettlement = canManage && (isClosed || status?.kind !== "working");
+  const hoverAction = quickSettlement || (create && !isMobile);
   const name = (
     <>
       <MessagesSquareIcon />
       <span className="min-w-0 flex-1 truncate" dir="auto">
         {project.id === CHIEF_PROJECT_ID ? gt`Chief` : project.title}
       </span>
-      {status && <ProjectStatusBadge status={status} />}
+      {environment}
+      {(status || hoverAction) && (
+        <span
+          className={cn(
+            "ml-auto flex h-6 shrink-0 items-center justify-end",
+            create && !isMobile && "pointer-coarse:opacity-0",
+            hoverAction &&
+              "min-w-8 transition-opacity group-any-hover/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row:opacity-0",
+          )}
+        >
+          {status && <ProjectStatusBadge status={status} />}
+        </span>
+      )}
     </>
   );
   return (
     <>
       <div
-        className={
-          actions
-            ? "group/chief flex min-w-0 items-center gap-1"
-            : "group/sidebar-row relative flex min-w-0"
-        }
+        className="group/sidebar-row relative flex min-w-0 items-center"
         onKeyDown={canManage ? openContextMenuFromKeyboard : undefined}
         onContextMenu={(event) => {
           if (!canManage) return;
@@ -307,21 +316,30 @@ function StaffRow({
             {name}
           </SidebarMenuButton>
         )}
-        {canManage && (
-          <SidebarSettlementButton
-            settled={isClosed}
-            label={isClosed ? gt`Reopen` : gt`Settle`}
-            className="pointer-events-none absolute inset-y-0 right-0 shrink-0 opacity-0 transition-opacity focus-visible:pointer-events-auto focus-visible:static focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              if (isClosed) void reopen();
-              else void closeStaff();
-            }}
-          />
+        {hoverAction && (
+          <span
+            className={cn(
+              "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 transition-opacity group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100",
+              create &&
+                "items-center pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
+            )}
+          >
+            {create || (
+              <SidebarSettlementButton
+                settled={isClosed}
+                label={isClosed ? gt`Reopen` : gt`Settle`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (isClosed) void reopen();
+                  else void closeStaff();
+                }}
+              />
+            )}
+          </span>
         )}
-        {actions}
+        {isMobile && create}
       </div>
       {key && workerRows.get(key)}
     </>

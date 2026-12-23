@@ -205,6 +205,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     }));
   const statuses = projectStatuses(chats, {});
   const key = (id: string) => scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(id)));
+  statuses.set(key(CHIEF_PROJECT_ID), { kind: "working", count: 2, activity: 10 });
   statuses.set(key("Done"), { kind: "done", count: 0, activity: 10 });
   using _chief = vi
     .spyOn(environmentProjects, "chiefProjectAtom")
@@ -222,7 +223,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
       Atom.make(projectId === "Idle" ? null : ThreadId.make(projectId)),
     );
   await using screen = await render(
-    <SidebarProvider>
+    <SidebarProvider className="max-w-64 flex-col">
       <style>{appCss}</style>
       <SidebarStaffs
         environments={[{ environmentId, canOperate: true, label: undefined }]}
@@ -242,11 +243,25 @@ it("orders Staffs and supports settlement on hover and through the context menu"
       (row) => row.querySelector("span")?.textContent,
     );
   await expect.element(screen.getByRole("heading", { name: "Staffs" })).not.toBeInTheDocument();
-  const chief = screen.getByRole("button", { name: "Chief" });
+  const chief = screen.getByRole("button", { name: /^Chief/ });
   const create = screen.getByRole("button", { name: "New Staff" });
   await screen.getByRole("button", { name: /Pending/ }).hover();
   expect(getComputedStyle(create.element()).pointerEvents).toBe("none");
-  await chief.hover();
+  const hoverRow = async (title: string) => {
+    const label = screen.getByRole("button").getByText(title, { exact: true });
+    const text = label.element();
+    const button = text.closest("button")!;
+    const before = [text, button].map((node) => node.getBoundingClientRect().toJSON());
+    await label.hover({ force: title === "Idle" });
+    expect([text, button].map((node) => node.getBoundingClientRect().toJSON())).toEqual(before);
+    const slot = button.querySelector<HTMLElement>(":scope > span:last-child")!;
+    await expect.element(slot).toHaveStyle({ opacity: "0" });
+    const action = button.parentElement!.querySelector("button[aria-label]")!;
+    const box = action.getBoundingClientRect();
+    expect(box.left + box.width / 2).toBeGreaterThanOrEqual(slot.getBoundingClientRect().left);
+    expect(box.right).toBeLessThanOrEqual(button.getBoundingClientRect().right);
+  };
+  await hoverRow("Chief");
   expect(getComputedStyle(create.element()).pointerEvents).toBe("auto");
   await create.click();
   await expect.element(page.getByRole("dialog", { name: "New Staff" })).toBeVisible();
@@ -264,7 +279,8 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     .not.toBeInTheDocument();
   const settle = screen.getByRole("button", { name: "Settle", exact: true }).first();
   await expect.element(settle).toHaveStyle({ pointerEvents: "none" });
-  await userEvent.hover(screen.getByRole("button", { name: /Pending/ }));
+  await hoverRow("Idle");
+  await hoverRow("Pending");
   await expect.element(settle).toHaveStyle({ pointerEvents: "auto" });
   await settle.click();
   expect(command).toHaveBeenCalledExactlyOnceWith({
@@ -273,11 +289,18 @@ it("orders Staffs and supports settlement on hover and through the context menu"
   });
   expect(navigate).not.toHaveBeenCalled();
   command.mockClear();
-  await screen.getByRole("button", { name: /Pending/ }).click({ button: "right" });
+  const working = screen.getByRole("button", { name: /^Working/ });
+  await working.hover();
+  const workingButton = working.element();
+  expect(workingButton.parentElement!.querySelector('[aria-label="Settle"]')).toBeNull();
+  await expect
+    .element(workingButton.querySelector<HTMLElement>(":scope > span:last-child")!)
+    .toHaveStyle({ opacity: "1" });
+  await working.click({ button: "right" });
   await expect.element(page.getByRole("menuitem", { name: "Edit scope" })).toBeVisible();
   await expect.element(page.getByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
   await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
-  expect(command).toHaveBeenCalledWith({ environmentId, input: { threadId: "Pending" } });
+  expect(command).toHaveBeenCalledWith({ environmentId, input: { threadId: "Working" } });
   screen.getByRole("button", { name: "Idle", exact: true }).element().focus();
   await userEvent.keyboard("{Shift>}{F10}{/Shift}");
   await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
@@ -297,7 +320,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     "Archived",
   ]);
   command.mockClear();
-  await userEvent.hover(screen.getByText("Settled", { exact: true }));
+  await hoverRow("Settled");
   await screen.getByRole("button", { name: "Reopen" }).first().click();
   expect(command).toHaveBeenCalledExactlyOnceWith({
     environmentId,
@@ -356,6 +379,7 @@ it.each([1280, 390])(
     await using _viewport = await useSidebarViewport(width);
     using stack = new DisposableStack();
     localStorage.setItem(tabKey, "true");
+    localStorage.removeItem("sidebar-projects-collapsed");
     stack.defer(() => localStorage.setItem(tabKey, "false"));
     const docs = project("Docs");
     const environmentId = docs.environmentId;
@@ -397,7 +421,7 @@ it.each([1280, 390])(
       .spyOn(environmentProjects, "staffThreadIdAtom")
       .mockReturnValue(Atom.make(ThreadId.make("chat")));
     await using screen = await render(
-      <SidebarProvider>
+      <SidebarProvider className="h-svh">
         <style>{appCss}</style>
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
         <StaffDialogHost />
@@ -422,6 +446,26 @@ it.each([1280, 390])(
       expect(fold.element().querySelector(".tabular-nums + svg")).toBeTruthy();
       expect(getComputedStyle(fold.element()).height).toBe("32px");
     }
+    await projects.click();
+    const viewport = projects.element().closest('[data-slot="scroll-area-viewport"]')!;
+    expect(viewport.clientHeight).toBeGreaterThan(400);
+    const bottom = viewport.getBoundingClientRect().bottom;
+    expect(projects.element().getBoundingClientRect().bottom).toBeGreaterThanOrEqual(bottom - 12);
+    expect(projects.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(bottom);
+    expect(settled.element().getBoundingClientRect().bottom).toBe(
+      projects.element().getBoundingClientRect().top,
+    );
+    await page.viewport(width, 180);
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+    expect(projects.element().getBoundingClientRect().bottom).toBeGreaterThan(
+      viewport.getBoundingClientRect().bottom,
+    );
+    viewport.scrollTop = viewport.scrollHeight;
+    expect(projects.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      viewport.getBoundingClientRect().bottom,
+    );
+    await page.viewport(width, 800);
+    await projects.click();
     const row = screen.getByRole("button", { name: "Docs, New Staff" });
     await row.click();
     await expect.element(page.getByRole("checkbox", { name: "Docs" })).toBeChecked();
