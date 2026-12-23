@@ -178,8 +178,13 @@ it("defaults Staff scope to no projects and saves either all or individual proje
   });
 });
 
-it("orders Staffs by status, reopens settled and legacy archived Staffs and opens actions on right-click", async () => {
+it("orders Staffs and supports settlement on hover and through the context menu", async () => {
   using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const navigate = vi.fn();
   const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   vi.mocked(useOrchestrationCommand).mockReturnValue(command);
   stack.defer(() => vi.mocked(useOrchestrationCommand).mockReset());
@@ -221,7 +226,7 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
         activeKey={null}
         workerRows={new Map()}
         canOperate
-        navigate={vi.fn()}
+        navigate={navigate}
       />
     </SidebarProvider>,
   );
@@ -234,6 +239,17 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
   await expect
     .element(screen.getByRole("button", { name: "More actions" }))
     .not.toBeInTheDocument();
+  const settle = screen.getByRole("button", { name: "Settle", exact: true }).first();
+  await expect.element(settle).toHaveStyle({ pointerEvents: "none" });
+  await userEvent.hover(screen.getByRole("button", { name: /Pending/ }));
+  await expect.element(settle).toHaveStyle({ pointerEvents: "auto" });
+  await settle.click();
+  expect(command).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { threadId: "Pending" },
+  });
+  expect(navigate).not.toHaveBeenCalled();
+  command.mockClear();
   await screen.getByRole("button", { name: /Pending/ }).click({ button: "right" });
   await expect.element(page.getByRole("menuitem", { name: "Edit scope" })).toBeVisible();
   await expect.element(page.getByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
@@ -248,6 +264,15 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
   });
   await screen.getByRole("button", { name: "Show settled Staffs" }).click();
   expect(rows()).toEqual(["Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
+  command.mockClear();
+  await userEvent.hover(screen.getByText("Settled", { exact: true }));
+  await screen.getByRole("button", { name: "Reopen" }).first().click();
+  expect(command).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { threadId: "Settled", reason: "user" },
+  });
+  expect(navigate).not.toHaveBeenCalled();
+  command.mockClear();
   for (const title of ["Settled", "Archived"]) {
     await screen.getByText(title, { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Reopen" }).click();
