@@ -152,6 +152,7 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useProjectRemoval } from "../hooks/useProjectRemoval";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
@@ -1165,7 +1166,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
   const [scrollActiveSearchResult, setScrollActiveSearchResult] = useState(true);
   const [isKeyboardSearchHighlight, setIsKeyboardSearchHighlight] = useState(false);
-  const connectedEnvironmentIds = useConnectedEnvironmentIds().filter(
+  const allConnectedEnvironmentIds = useConnectedEnvironmentIds();
+  const connectedEnvironmentIds = allConnectedEnvironmentIds.filter(
     (id) => !excludedEnvironmentIds.has(id),
   );
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
@@ -1439,7 +1441,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
     },
   );
-  const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
+  const { canPinProjectGroup, setProjectGroupPinned, updateProjectGroup } = useProjectPin();
+  const removeProject = useProjectRemoval();
   const [draggedProjectKey, setDraggedProjectKey] = useState<string | null>(null);
   const draggedProject =
     draggedProjectKey === null
@@ -1456,8 +1459,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     setDraggedProjectKey(null);
   });
-  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
-    if (isMobile) setOpenMobile(false);
+  function projectFolderThreadTarget(group: SidebarProjectSnapshot) {
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1466,23 +1468,52 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }),
     });
     const target = entry?.targetProject ?? group;
-    void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
+    return readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id));
+  }
+  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
+    if (isMobile) setOpenMobile(false);
+    void handleNewThread(projectFolderThreadTarget(group));
   });
-  const handleProjectFolderContextMenu = useStableCallback(
-    (
+  const handleProjectContextMenu = useStableCallback(
+    async (
       group: SidebarProjectSnapshot,
       position: { x: number; y: number },
       source: ContextMenuSource,
+      projectRef?: ScopedProjectRef,
     ) => {
       const api = readLocalApi();
       if (!api) return;
-      void (async () => {
-        const clicked = await settlePromise(() =>
-          api.contextMenu.show(
+      const checkout =
+        projectRef &&
+        group.memberProjects.find(
+          (member) =>
+            member.environmentId === projectRef.environmentId && member.id === projectRef.projectId,
+        );
+      if (projectRef && !checkout) return;
+      const path = (checkout ?? group).workspaceRoot;
+      const members = checkout ? [checkout] : group.memberProjects;
+      const canOperate = (member: { environmentId: EnvironmentId }) =>
+        allConnectedEnvironmentIds.includes(member.environmentId) &&
+        readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope);
+      const threadTarget = projectRef ?? projectFolderThreadTarget(group);
+      const canStartThread =
+        !group.archived &&
+        canOperate(threadTarget) &&
+        members.some(
+          (member) =>
+            member.environmentId === threadTarget.environmentId &&
+            member.id === threadTarget.projectId &&
+            !member.archivedAt,
+        );
+      const canOrganize = canPinProjectGroup(group) && group.memberProjects.every(canOperate);
+      const clicked = await settlePromise(() =>
+        api.contextMenu.show(
+          joinMenuGroups([
             [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
-              ...(canPinProject(group)
+              ...(canStartThread
+                ? [{ id: "new-thread", label: gt`New thread`, icon: "message-square-plus" }]
+                : []),
+              ...(canOrganize
                 ? [
                     group.pinned
                       ? { id: "unpin", label: gt`Unpin project`, icon: "pin-off" }
@@ -1490,31 +1521,68 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(path ? [{ id: "copy-path", label: gt`Copy path`, icon: "copy" }] : []),
             ],
-            position,
-            source,
-          ),
-        );
-        if (clicked._tag === "Failure") return;
-        switch (clicked.value) {
-          case "new-thread":
-            startThreadInProjectFolder(group);
-            return;
-          case "copy-path":
-            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
-            return;
-          case "pin":
-          case "unpin":
-            setProjectGroupPinned(group, clicked.value === "pin");
-            return;
-          case "project-settings":
-            openProjectSettings(group);
-            return;
-        }
-      })();
+            canOrganize
+              ? [
+                  {
+                    id: "archive",
+                    icon: "archive",
+                    label: group.archived
+                      ? gt`Unarchive`
+                      : gt({ context: "verb, archives a project" })`Archive`,
+                  },
+                ]
+              : [],
+            members.every(canOperate)
+              ? [
+                  {
+                    id: "remove",
+                    icon: "trash",
+                    label:
+                      members.length < group.memberProjects.length
+                        ? gt`Remove checkout`
+                        : members.length > 1
+                          ? gt`Remove all entries`
+                          : gt`Remove project`,
+                    destructive: true,
+                  },
+                ]
+              : [],
+          ]),
+          position,
+          source,
+        ),
+      );
+      if (clicked._tag === "Failure") return;
+      switch (clicked.value) {
+        case "new-thread":
+          if (isMobile) setOpenMobile(false);
+          void handleNewThread(threadTarget);
+          return;
+        case "copy-path":
+          copyPathToClipboard(path, { path });
+          return;
+        case "pin":
+        case "unpin":
+          setProjectGroupPinned(group, clicked.value === "pin");
+          return;
+        case "project-settings":
+          openProjectSettings(group, projectRef);
+          return;
+        case "archive":
+          void updateProjectGroup(
+            group.memberProjects,
+            { archived: !group.archived },
+            group.archived ? gt`Failed to unarchive project` : gt`Failed to archive project`,
+          );
+          return;
+        case "remove":
+          void removeProject(group, members, group.memberProjects);
+          return;
+      }
     },
   );
-
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -3893,6 +3961,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     onSetProjectScopeKeys={setProjectScopeKeys}
                     onToggleProjectScopeKey={toggleProjectScopeKey}
                     onOpenProjectSettings={openProjectSettings}
+                    onProjectContextMenu={handleProjectContextMenu}
                     onOpenAddProject={openAddProjectCommandPalette}
                   />
                 }
@@ -3938,6 +4007,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <SidebarProjects
               groups={scopeGroups}
               start={startThreadInProjectFolder}
+              onContextMenu={handleProjectContextMenu}
               dashboard={dashboard}
               blocking={
                 allThreads.filter((t) => !t.archivedAt && isBlockingWorker(t.source)).length
@@ -4461,7 +4531,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
-                              onContextMenu={handleProjectFolderContextMenu}
+                              onContextMenu={handleProjectContextMenu}
                             />,
                           );
                           for (const thread of folder.threads) {

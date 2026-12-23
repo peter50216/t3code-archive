@@ -1,3 +1,5 @@
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import type { ContextMenuSource } from "@t3tools/contracts";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { projectStatuses, type ProjectStatus } from "../chat/projectStatus";
@@ -54,10 +56,16 @@ export function useCoordinatorStatuses(
 export function SidebarProjects({
   groups,
   start,
+  onContextMenu,
   dashboard,
   blocking,
 }: {
   groups: readonly SidebarProjectSnapshot[];
+  onContextMenu: (
+    group: SidebarProjectSnapshot,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
   start: (group: SidebarProjectSnapshot) => void;
   dashboard: boolean;
   blocking: number;
@@ -85,7 +93,19 @@ export function SidebarProjects({
         <T>Projects</T>
       </h2>
       {groups.map((group) => (
-        <SidebarMenuButton key={group.projectKey} onClick={() => start(group)}>
+        <SidebarMenuButton
+          key={group.projectKey}
+          onClick={() => start(group)}
+          onKeyDown={openContextMenuFromKeyboard}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            onContextMenu(
+              group,
+              { x: event.clientX, y: event.clientY },
+              contextMenuSourceOf(event),
+            );
+          }}
+        >
           <FolderIcon />
           <span className="min-w-0 flex-1 truncate" dir="auto">
             {group.displayName}

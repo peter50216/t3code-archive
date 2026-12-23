@@ -126,6 +126,7 @@ export function useProjectPin() {
   };
   return {
     canPinProjectGroup,
+    updateProjectGroup,
     setProjectGroupPinned,
     toggleProjectGroupPin: (group: PinnableGroup) => setProjectGroupPinned(group, !group.pinned),
   };

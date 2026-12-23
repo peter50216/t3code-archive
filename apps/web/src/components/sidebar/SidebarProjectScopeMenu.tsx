@@ -1,6 +1,7 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type {
+  ContextMenuSource,
   EnvironmentId,
   EnvironmentMachineKind,
   ResolvedKeybindingsConfig,
@@ -16,6 +17,7 @@ import {
   useState,
 } from "react";
 
+import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
@@ -78,6 +80,11 @@ export interface SidebarProjectScopeMenuProps {
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
   readonly onToggleProjectScopeKey: (key: string) => void;
+  readonly onProjectContextMenu: (
+    group: SidebarProjectSnapshot,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
 }
@@ -100,6 +107,7 @@ export function SidebarProjectScopeMenu({
   onSetProjectScopeKeys,
   onToggleProjectScopeKey,
   onOpenProjectSettings,
+  onProjectContextMenu,
   onOpenAddProject,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
@@ -135,7 +143,7 @@ export function SidebarProjectScopeMenu({
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
   const combobox = useVirtualizedCombobox();
-  // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
+  // Safari may click after Ctrl+click opens the menu; suppress that selection until the picker reopens.
   const suppressNextScopeChangeRef = useRef(false);
 
   // Keeping string keys available while closed lets Base UI track selectedIndex before open
@@ -190,16 +198,14 @@ export function SidebarProjectScopeMenu({
     ? shortcutLabelForCommand(keybindings, "thread.pin")
     : null;
 
-  const handleProjectSettings = (
+  const closeForProjectAction = (
     event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLInputElement>,
-    projectGroup: SidebarProjectSnapshot,
   ) => {
     event.preventDefault();
     event.stopPropagation();
     suppressNextScopeChangeRef.current = true;
     combobox.clearHighlight();
     dispatchMenu({ type: "project-settings-opened" });
-    onOpenProjectSettings(projectGroup);
   };
 
   const commitKeySelection = (key: string) => {
@@ -358,7 +364,11 @@ export function SidebarProjectScopeMenu({
             if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) {
               return;
             }
-            if (project) handleProjectSettings(event, project);
+            if (project) {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              closeForProjectAction(event);
+              onProjectContextMenu(project, { x: bounds.left, y: bounds.bottom }, "keyboard");
+            }
           }}
           onChange={(event) => {
             dispatchMenu({
@@ -415,7 +425,13 @@ export function SidebarProjectScopeMenu({
                 // The icon badge marks selection; Base UI's single value would shade one row.
                 data-selected={undefined}
                 onContextMenu={(event) => {
-                  if (project) handleProjectSettings(event, project);
+                  if (!project) return;
+                  closeForProjectAction(event);
+                  onProjectContextMenu(
+                    project,
+                    { x: event.clientX, y: event.clientY },
+                    contextMenuSourceOf(event),
+                  );
                 }}
               >
                 <ProjectScopeRowIcon isSelected={isSelected}>
@@ -464,7 +480,8 @@ export function SidebarProjectScopeMenu({
                         title={gt`Project settings for ${{ project: project.displayName }}`}
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
-                          handleProjectSettings(event, project);
+                          closeForProjectAction(event);
+                          onOpenProjectSettings(project);
                         }}
                       >
                         <SettingsIcon className="size-3.5" />
