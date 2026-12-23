@@ -283,11 +283,12 @@ export function useComposerAttachmentIntake(input: {
             )
           : undefined;
       let localFallbackPath: string | null = null;
-      // A direct route would upload a file past the usual cap; its path avoids the copy. A pick
+      // A local path can avoid a large upload when the server can read the file. A pick
       // that restores a needs-reattach marker uploads, or the marker would stay broken.
       const fallbackError =
         unstageableError ??
         (attachmentKind === "file" &&
+        indirectUploadRoute === null &&
         file.size > PROVIDER_SEND_TURN_MAX_FILE_BYTES &&
         !matchingReattachMarker
           ? fileAttachmentTooLargeMessage(file.name, PROVIDER_SEND_TURN_MAX_FILE_BYTES, m)

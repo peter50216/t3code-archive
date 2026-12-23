@@ -111,6 +111,8 @@ export type AssetCreateUrlResult = typeof AssetCreateUrlResult.Type;
 
 export const ATTACHMENT_UPLOAD_URL_TTL_MS = 10 * 60_000;
 
+export const ATTACHMENT_UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
+
 const ImageAttachmentCreateUploadUrlInput = Schema.Struct({
   type: Schema.optionalKey(Schema.Literal("image")),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
@@ -132,10 +134,13 @@ const fileAttachmentCreateUploadUrlInput = (maxBytes: number) =>
     ),
   });
 
-/** The server refuses a file past the usual cap unless the upload arrives on a direct route. */
+/** Large files require a direct route or a signed session for sequential chunks. */
 export const AttachmentCreateUploadUrlInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,
-  fileAttachmentCreateUploadUrlInput(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES),
+  Schema.Struct({
+    ...fileAttachmentCreateUploadUrlInput(PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES).fields,
+    chunked: Schema.optionalKey(Schema.Literal(true)),
+  }),
 ]);
 /** Uploads an agent tool prepares stay within the usual cap. */
 export const AgentAttachmentCreateUploadUrlInput = Schema.Union([

@@ -2,8 +2,12 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { AttachmentCreateUploadUrlInput, AgentAttachmentCreateUploadUrlInput } from "./assets.ts";
 import { ChatAttachment, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "./chatAttachment.ts";
 
+const decodeUpload = Schema.decodeUnknownSync(AttachmentCreateUploadUrlInput);
+const isUpload = Schema.is(AttachmentCreateUploadUrlInput);
+const isAgentUpload = Schema.is(AgentAttachmentCreateUploadUrlInput);
 const decodeAttachment = Schema.decodeUnknownEffect(ChatAttachment);
 const encodeAttachment = Schema.encodeEffect(ChatAttachment);
 
@@ -40,3 +44,16 @@ it.effect("writes a file past the usual cap in a form older readers accept", () 
     assert.deepStrictEqual(yield* decodeAttachment(wire), file);
   }),
 );
+
+it("keeps chunked uploads above the usual limit exclusive to client requests", () => {
+  const request = {
+    type: "file",
+    name: "data.bin",
+    mimeType: "application/octet-stream",
+    sizeBytes: 2 ** 31,
+    chunked: true,
+  } as const;
+  assert.deepStrictEqual(decodeUpload(request), request);
+  assert.isFalse(isUpload({ ...request, sizeBytes: 2 ** 31 + 1 }));
+  assert.isFalse(isAgentUpload(request));
+});

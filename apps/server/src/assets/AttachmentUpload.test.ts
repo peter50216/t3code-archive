@@ -1,10 +1,18 @@
 import * as AssetSigner from "./AssetSigner.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as TestClock from "effect/testing/TestClock";
+import { HttpRouter, HttpClient, HttpClientRequest, HttpBody } from "effect/http";
+import { layerAttachmentUploadRoute } from "../http.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ChatAttachmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
+import {
+  ATTACHMENT_UPLOAD_CHUNK_BYTES,
+  ChatAttachmentId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+} from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -28,6 +36,7 @@ import {
   FreeDiskBytes,
   issueAttachmentUploadUrl,
   storeAttachmentUpload,
+  storeAttachmentChunk,
   validateAttachmentUploadToken,
 } from "./AttachmentUpload.ts";
 
@@ -48,6 +57,135 @@ const uploadInput = {
 } as const;
 
 describe("AttachmentUpload", () => {
+  const chunk = ATTACHMENT_UPLOAD_CHUNK_BYTES;
+  const largeFile = {
+    type: "file",
+    name: "archive.bin",
+    mimeType: "application/octet-stream",
+    sizeBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES + 1,
+    chunked: true,
+  } as const;
+
+  it.live("publishes only the complete file through a proxy and accepts identical retries", () =>
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const issued = yield* issueAttachmentUploadUrl(largeFile);
+      const dest = path.join(config.attachmentsDir, issued.attachmentId + ".bin");
+      const post = (offset: string, bytes: Uint8Array<ArrayBuffer>) =>
+        client
+          .execute(
+            HttpClientRequest.post(issued.relativeUrl + "?offset=" + offset, {
+              headers: { "cf-ray": "proxy" },
+              body: HttpBody.uint8Array(bytes),
+            }),
+          )
+          .pipe(Effect.map((response) => response.status));
+      const block = new Uint8Array(chunk);
+      expect(yield* post("0&offset=1", block.subarray(0, 1))).toBe(400);
+      expect(yield* post("0", block)).toBe(204);
+      expect(yield* post("0", block)).toBe(204);
+      block[0] = 1;
+      expect(yield* post("0", block)).toBe(409);
+      expect(yield* post(String(chunk), block)).toBe(204);
+      block[0] = 2;
+      expect(yield* post(String(2 * chunk), block)).toBe(204);
+      expect(yield* fs.exists(dest)).toBe(false);
+      const tail = block.subarray(0, largeFile.sizeBytes - 3 * chunk);
+      tail[0] = 3;
+      tail[tail.length - 1] = 4;
+      expect(yield* post(String(3 * chunk), tail)).toBe(204);
+      expect(yield* post(String(3 * chunk), tail)).toBe(204);
+      const bytes = yield* fs.readFile(dest);
+      expect(bytes.length).toBe(largeFile.sizeBytes);
+      expect([bytes[0], bytes[chunk], bytes[2 * chunk], bytes[3 * chunk], bytes.at(-1)]).toEqual([
+        0, 1, 2, 3, 4,
+      ]);
+      expect(yield* fs.readDirectory(config.attachmentsDir)).toEqual([
+        issued.attachmentId + ".bin",
+      ]);
+      yield* deletePendingAttachment(issued.attachmentId);
+    }).pipe(
+      Effect.provide(
+        HttpRouter.serve(layerAttachmentUploadRoute, {
+          disableLogger: true,
+          disableListenLog: true,
+        }).pipe(Layer.provideMerge(layerTest), Layer.provideMerge(NodeHttpServer.layerTest)),
+      ),
+    ),
+  );
+
+  const mintChunked = Effect.gen(function* () {
+    const issued = yield* issueAttachmentUploadUrl(largeFile);
+    const token = issued.relativeUrl.slice(ATTACHMENT_UPLOAD_ROUTE_PREFIX.length + 1);
+    const claims = yield* validateAttachmentUploadToken(token);
+    if (!claims) throw new Error("Expected signed chunk claims.");
+    return { token, claims };
+  });
+
+  it.effect("rejects invalid chunks, keeps the committed offset and releases space on abort", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const { token, claims } = yield* mintChunked;
+      const other = yield* mintChunked;
+      const short = Stream.make(new Uint8Array(2));
+      expect(yield* validateAttachmentUploadToken(token + ".")).toBeNull();
+      expect(
+        yield* storeAttachmentChunk({ ...claims, sizeBytes: 2 ** 31 + 1 }, 0, short),
+      ).toMatchObject({ status: 413 });
+      expect(yield* storeAttachmentChunk(claims, 1, short)).toMatchObject({ status: 409 });
+      expect(yield* storeAttachmentChunk(claims, 0, short)).toMatchObject({ status: 400 });
+      const block = new Uint8Array(chunk);
+      expect(
+        yield* storeAttachmentChunk(claims, 0, Stream.make(block, new Uint8Array(1))),
+      ).toMatchObject({ status: 400 });
+      expect(yield* storeAttachmentChunk(claims, 0, Stream.make(block))).toEqual({ ok: true });
+      expect(yield* storeAttachmentChunk(claims, chunk, short)).toMatchObject({ status: 400 });
+      expect(yield* storeAttachmentChunk(claims, chunk, Stream.make(block))).toEqual({ ok: true });
+      expect(yield* storeAttachmentChunk(other.claims, 0, short)).toMatchObject({ status: 507 });
+      yield* deletePendingAttachment(claims.attachmentId);
+      expect(yield* validateAttachmentUploadToken(token)).toBeNull();
+      expect(yield* fs.readDirectory(config.attachmentsDir)).toEqual([]);
+      expect(yield* storeAttachmentChunk(other.claims, 0, short)).toMatchObject({ status: 400 });
+      yield* deletePendingAttachment(other.claims.attachmentId);
+    }).pipe(
+      Effect.provideService(FreeDiskBytes, () => Effect.succeed(2 ** 30 + 2 * largeFile.sizeBytes)),
+      Effect.provide(layerTest),
+    ),
+  );
+
+  it.effect("slides expiry after a chunk and removes an abandoned part without another mint", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const { token, claims } = yield* mintChunked;
+      const removed = yield* Deferred.make<void>();
+      yield* TestClock.adjust("9 minutes");
+      const stored = yield* storeAttachmentChunk(
+        claims,
+        0,
+        Stream.make(new Uint8Array(chunk)),
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          remove: (path, options) =>
+            fs.remove(path, options).pipe(Effect.tap(() => Deferred.succeed(removed, undefined))),
+        }),
+      );
+      expect(stored).toEqual({ ok: true });
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* validateAttachmentUploadToken(token)).not.toBeNull();
+      expect(yield* fs.readDirectory(config.attachmentsDir)).toHaveLength(1);
+      yield* TestClock.adjust("9 minutes");
+      yield* Deferred.await(removed);
+      expect(yield* validateAttachmentUploadToken(token)).toBeNull();
+      expect(yield* fs.readDirectory(config.attachmentsDir)).toEqual([]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true])(
     "persists and replays immutable uploads (hard links unsupported: %s)",
     (unsupported) =>

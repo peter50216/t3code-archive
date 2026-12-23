@@ -12,6 +12,7 @@ import {
 } from "../composerDraftStore";
 
 const mocks = vi.hoisted(() => ({
+  configs: new Map<string, unknown>(),
   checkHttpOrigin: Symbol("check-http-origin"),
   connectionStateAtom: vi.fn(),
   createAssetUrl: vi.fn(),
@@ -79,6 +80,11 @@ vi.mock("../state/attachments", async () => {
   };
 });
 
+vi.mock("../state/server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentServerConfigsAtom: Atom.make(mocks.configs) };
+});
+
 vi.mock("../state/session", () => ({
   readEnvironmentScope: mocks.readEnvironmentScope,
   readPreparedConnection: mocks.readPreparedConnection,
@@ -141,7 +147,10 @@ class TestXmlHttpRequest {
     this.listeners.set(event, listener);
   }
 
-  send(): void {}
+  body?: Blob;
+  send(body: Blob): void {
+    this.body = body;
+  }
 
   abort(): void {
     this.listeners.get("abort")?.();
@@ -207,6 +216,7 @@ describe("attachmentUploadQueue", () => {
     mocks.connectionStateAtom.mockImplementation(connectionStates);
     setConnected(firstEnvironment, true);
     setConnected(secondEnvironment, true);
+    mocks.configs.clear();
     TestXmlHttpRequest.requests = [];
     mocks.createAssetUrl.mockReset();
     mocks.createAssetUrl.mockImplementation((target: unknown) => target);
@@ -248,6 +258,84 @@ describe("attachmentUploadQueue", () => {
       releaseAttachmentUpload(imageId);
     }
     vi.unstubAllGlobals();
+  });
+
+  function supportChunks(maxChunkBytes: number) {
+    mocks.configs.set(firstEnvironment, {
+      environment: {
+        capabilities: {
+          fileAttachments: {
+            maxUploadBytes: 50 * 1024 * 1024,
+            chunked: { maxUploadBytes: 2 ** 31, maxChunkBytes },
+          },
+        },
+      },
+    });
+  }
+
+  it("keeps a file that fits one chunk on the original POST path", async () => {
+    supportChunks(3);
+    const image = makeFile("small");
+    startAttachmentUpload({ environmentId: firstEnvironment, image });
+    await Promise.resolve();
+    const request = TestXmlHttpRequest.requests[0]!;
+    expect(request.body).toBe(image.file);
+    expect(request.url).not.toContain("offset");
+    request.complete();
+    await awaitAttachmentUploads([image.id]);
+    expect(readAttachmentUpload(image.id)?.status).toBe("ready");
+  });
+
+  it("retries the same slice and reports progress across chunk boundaries", async () => {
+    supportChunks(2);
+    const image = makeFile("chunked");
+    startAttachmentUpload({ environmentId: firstEnvironment, image });
+    await Promise.resolve();
+    const requests = TestXmlHttpRequest.requests;
+    const first = requests[0]!;
+    expect(first.url).toMatch(/\?offset=0$/);
+    expect(Array.from(new Uint8Array(await first.body!.arrayBuffer()))).toEqual([1, 2]);
+    first.progress(1, 2);
+    expect(readAttachmentUpload(image.id)).toMatchObject({ progress: 1 / 3 });
+    const retry = Promise.withResolvers<void>();
+    const send = vi.spyOn(TestXmlHttpRequest.prototype, "send").mockImplementationOnce(function (
+      this: TestXmlHttpRequest,
+      body,
+    ) {
+      this.body = body;
+      retry.resolve();
+    });
+    first.complete(503);
+    await retry.promise;
+    send.mockRestore();
+    expect(requests[1]!.url).toBe(first.url);
+    expect(requests[1]!.body).toBe(first.body);
+    requests[1]!.complete();
+    await Promise.resolve();
+    const last = requests[2]!;
+    expect(last.url).toMatch(/\?offset=2$/);
+    expect(Array.from(new Uint8Array(await last.body!.arrayBuffer()))).toEqual([3]);
+    last.progress(0, 1);
+    expect(readAttachmentUpload(image.id)).toMatchObject({ progress: 2 / 3 });
+    last.complete();
+    await awaitAttachmentUploads([image.id]);
+    expect(readAttachmentUpload(image.id)?.status).toBe("ready");
+  });
+
+  it("interrupts the active chunk and releases the server session", async () => {
+    supportChunks(1);
+    const image = makeFile("cancel");
+    startAttachmentUpload({ environmentId: firstEnvironment, image });
+    await Promise.resolve();
+    const request = TestXmlHttpRequest.requests[0]!;
+    const abort = vi.spyOn(request, "abort");
+    const done = awaitAttachmentUploads([image.id]);
+    releaseAttachmentUpload(image.id);
+    await done;
+    expect(abort).toHaveBeenCalledOnce();
+    expect(TestXmlHttpRequest.requests).toHaveLength(1);
+    expect(mocks.runAtomCommand.mock.calls.at(-1)?.[1]).toBe(mocks.removeUpload);
+    expect(readAttachmentUpload(image.id)).toBeUndefined();
   });
 
   it("reuploads an expired image while retaining other ready images", async () => {
