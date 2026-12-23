@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   ProjectId,
+  PlanId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -28,6 +29,7 @@ import {
   crossProjectWorkers,
   createEnvironmentThreadShellAtoms,
   quietThreadShellList,
+  resolveListedAncestorThreadRef,
 } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
@@ -741,6 +743,64 @@ describe("v2 thread shell lists", () => {
     expect(isThreadWorking(registry.get(parent)!)).toBe(true);
     disposeInputs();
     disposeParent();
+    registry.dispose();
+  });
+
+  it("finds project and Topic Staff requests below a busy cross-project coordinator", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = { ...v2ThreadShell, projectId: ProjectId.make("t3:staff:topic") };
+    const worker = (id: string, parent: OrchestrationV2ThreadShell) => ({
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      creationSource: "mcp" as const,
+      lineage: {
+        ...root.lineage,
+        relationshipToParent: "subagent" as const,
+        parentThreadId: parent.id,
+      },
+    });
+    const coordinator = {
+      ...worker("coordinator", root),
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      blockedOnThreadWait: true,
+    };
+    const local = { ...worker("same-project", coordinator), openQuestionCount: 1 };
+    const remote = {
+      ...worker("cross-project", coordinator),
+      projectId: ProjectId.make("other"),
+      pendingPlanId: PlanId.make("proposal"),
+    };
+    const native = {
+      ...worker("native", root),
+      creationSource: "provider" as const,
+      openQuestionCount: 1,
+    };
+    const ref = { environmentId, threadId: root.id };
+    const inputs = threads.childThreadInputsAtom(ref);
+    const stop = registry.mount(inputs);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, coordinator, local, remote, native],
+    });
+    expect(registry.get(inputs).map((thread) => thread.id)).toEqual([local.id, remote.id]);
+    expect(
+      resolveListedAncestorThreadRef(
+        { environmentId, threadId: remote.id },
+        registry.get(threads.threadShellsAtom),
+      ),
+    ).toEqual(ref);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        root,
+        coordinator,
+        { ...local, openQuestionCount: 0 },
+        { ...remote, pendingPlanId: undefined, hasActionableProposedPlan: true },
+      ],
+    });
+    expect(registry.get(inputs)).toEqual([]);
+    stop();
     registry.dispose();
   });
 

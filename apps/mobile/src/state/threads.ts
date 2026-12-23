@@ -1,4 +1,4 @@
-import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
+import { createChildThreadRequestsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentThreadDetailAtoms,
@@ -133,9 +133,10 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
 export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
 /** Search lists read the live rows, so a match that arrives while searching shows. */
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
-export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
+export const childThreadRequestsAtom = createChildThreadRequestsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+  visibleTurnItemsAtom: environmentThreadDetails.visibleTurnItemsAtom,
 });
 
 // Long enough for the opened screen to subscribe; its subscription keeps the thread after this.

@@ -97,6 +97,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   pendingRuntimeRequest: "null",
   pendingGuestMessageCount: { default: 0 },
   openQuestionCount: "keep",
+  pendingPlanId: "keep",
   latestVisibleMessage: "null",
   latestUserMessageAt: "null",
   latestUserAuthoredMessageAt: "null",

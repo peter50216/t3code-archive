@@ -1,5 +1,6 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
+  PlanId,
   STAFF_PROJECT_ID_PREFIX,
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
@@ -47,7 +48,6 @@ import type {
   OrchestrationV2PlanArtifact,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2PendingRuntimeRequestSummary,
-  PlanId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ContextHandoff,
   OrchestrationV2ContextTransfer,
@@ -1875,6 +1875,7 @@ type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
+  readonly pending_plan_id: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -2529,6 +2530,18 @@ export function threadShellFromProjection(
   const pendingRequests = projection.runtimeRequests.filter(
     (request) => request.status === "pending",
   );
+  const proposal =
+    latestRun?.status === "completed" && projection.plans.length > 0
+      ? projection.turnItems.findLast(
+          (item) => item.type === "proposed_plan" && item.runId === latestRun.id,
+        )
+      : undefined;
+  const pendingPlanId =
+    proposal?.type === "proposed_plan" &&
+    !proposal.streaming &&
+    projection.plans.some((plan) => plan.id === proposal.planId && plan.status === "active")
+      ? proposal.planId
+      : undefined;
   // D-12: a t3_question question does not block its thread, so it never becomes the shell request.
   const openQuestionCount = pendingRequests.filter(isT3Question).length;
   let pendingRuntimeRequest = pendingRuntimeRequestSummary(
@@ -2686,6 +2699,7 @@ export function threadShellFromProjection(
     latestVisibleMessage: null,
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
+    ...(pendingPlanId === undefined ? {} : { pendingPlanId }),
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
@@ -2884,6 +2898,7 @@ type ShellThreadState = {
   readonly openQuestionCount: number;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
+  readonly pendingPlanId?: PlanId;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
@@ -2984,6 +2999,9 @@ function shellFromState(input: {
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
+    ...(input.state.pendingPlanId === undefined
+      ? {}
+      : { pendingPlanId: input.state.pendingPlanId }),
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
@@ -12889,6 +12907,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS pending_link_request_payload_json,
               ${awarenessOnly ? sql`NULL` : latestUserMessageAt} AS latest_user_message_at,
               ${awarenessOnly ? linkReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
+              CASE WHEN presented.status = 'completed' THEN (
+                SELECT plan.plan_id FROM orchestration_v2_projection_plans plan
+                WHERE plan.thread_id = t.thread_id AND plan.run_id = presented.run_id
+                  AND plan.kind = 'proposed_plan' AND plan.status = 'active'
+                  AND plan.plan_id = (
+                    SELECT CASE WHEN NOT json_extract(item.payload_json, '$.streaming')
+                      THEN json_extract(item.payload_json, '$.planId') END
+                    FROM orchestration_v2_projection_turn_items item
+                    WHERE item.thread_id = plan.thread_id AND item.run_id = plan.run_id
+                      AND item.type = 'proposed_plan'
+                    ORDER BY item.ordinal DESC LIMIT 1
+                  )
+              ) END AS pending_plan_id,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -13694,6 +13725,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
+          ...(row.pending_plan_id == null
+            ? {}
+            : { pendingPlanId: PlanId.make(row.pending_plan_id) }),
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
           runningSubagentCount,

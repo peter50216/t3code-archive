@@ -27,6 +27,7 @@ import { TimelineHtmlRender } from "./HtmlRender.tsx";
 import {
   dismissUserInput,
   respondingRequestsAtom,
+  responseKey,
   respondToApproval,
   selectUserInputOption,
   setUserInputCustomAnswer,
@@ -186,7 +187,10 @@ export function PendingApprovalCard(props: {
     props.threadRef.environmentId,
     AuthSettingsWriteScope,
   );
-  const responding = useAtomValue(respondingRequestsAtom)[approval.requestId] === true;
+  const responding =
+    useAtomValue(respondingRequestsAtom)[
+      responseKey(props.threadRef, "approval", approval.requestId)
+    ] === true;
   const [explanationOpen, setExplanationOpen] = useState(false);
   const options: ReadonlyArray<ProviderApprovalOption> = approval.options ?? [
     { decision: "accept", label: m(msg("Allow once")) },
@@ -339,7 +343,10 @@ export function PendingUserInputCard(props: {
   const { request } = props;
   const [collapsed, setCollapsed] = useState(false);
   const drafts = userInputDrafts(useAtomValue(userInputDraftsAtom), props.threadRef, request);
-  const responding = useAtomValue(respondingRequestsAtom)[request.requestId] === true;
+  const responding =
+    useAtomValue(respondingRequestsAtom)[
+      responseKey(props.threadRef, "input", request.requestId)
+    ] === true;
   const answers = buildPendingUserInputAnswers(request.questions, drafts);
   const canRespond = request.responseCapability !== "not_resumable";
   const disabled = !canRespond || responding;
@@ -565,7 +572,7 @@ export function PendingUserInputCard(props: {
           label={m(msg("Dismiss without answering"))}
           tone="text"
           fullWidth
-          disabled={responding}
+          disabled={responding || !props.canOperate}
           onPress={() => void dismissUserInput(props.threadRef, request)}
         />
       ) : null}

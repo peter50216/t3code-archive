@@ -252,8 +252,18 @@ function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReq
   return requestOf(thread) ?? (waitsOnUser(thread) ? "user_input" : null);
 }
 
+// A coordinator can answer its worker without a user notification. Keep its cards available.
 const asksParent = (thread: OrchestrationV2ThreadShell) =>
-  subagentRequest(thread) !== null || sideChatRequest(thread) !== null;
+  !isProviderNativeSubagentThread(thread) &&
+  thread.archivedAt === null &&
+  (thread.lineage.relationshipToParent === "subagent" ||
+    thread.lineage.sideChat === true ||
+    thread.delegatedFrom !== undefined) &&
+  (subagentRequest(thread) !== null ||
+    sideChatRequest(thread) !== null ||
+    thread.pendingRuntimeRequest?.blocking === false ||
+    (thread.openQuestionCount ?? 0) > 0 ||
+    thread.pendingPlanId !== undefined);
 
 /**
  * The threads to flag for a subagent's live approval, up its
@@ -1057,8 +1067,7 @@ export function createEnvironmentThreadShellAtoms(input: {
           }
         }
       }
-      // Indicators read only ids, titles and the request kind, so other shell
-      // updates keep the old array.
+      // Preserve the dock while unrelated shell fields change.
       if (
         previous.length === next.length &&
         previous.every(
@@ -1066,6 +1075,14 @@ export function createEnvironmentThreadShellAtoms(input: {
             thread.environmentId === next[index]?.environmentId &&
             thread.id === next[index]?.id &&
             thread.title === next[index]?.title &&
+            thread.projectId === next[index]?.projectId &&
+            thread.source.pendingPlanId === next[index]?.source.pendingPlanId &&
+            thread.source.pendingRuntimeRequest?.id ===
+              next[index]?.source.pendingRuntimeRequest?.id &&
+            thread.openQuestionCount === next[index]?.openQuestionCount &&
+            thread.runtimeMode === next[index]?.runtimeMode &&
+            thread.worktreePath === next[index]?.worktreePath &&
+            thread.modelSelection.instanceId === next[index]?.modelSelection.instanceId &&
             thread.hasPendingApprovals === next[index]?.hasPendingApprovals,
         )
       ) {
