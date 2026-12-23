@@ -996,6 +996,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
   },
   {
+    id: "quick-answer-delay",
+    title: msg("Auto-submit quick answers"),
+    to: "/settings/chat",
+    searchTerms: [msg("Questions"), msg("Submit"), msg("Undo")],
+  },
+  {
     id: "resize-image-attachments",
     title: msg("Resize image attachments"),
     to: "/settings/chat",

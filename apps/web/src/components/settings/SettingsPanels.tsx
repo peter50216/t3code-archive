@@ -8,6 +8,11 @@ import {
   DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
   useResizeImageAttachments,
 } from "../../hooks/useResizeImageAttachments";
+import {
+  DEFAULT_QUICK_ANSWER_DELAY,
+  QUICK_ANSWER_DELAYS,
+  useQuickAnswerDelay,
+} from "../../hooks/useQuickAnswerDelay";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
@@ -471,6 +476,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const messages = useMessages();
   const gt = useGT();
   const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
+  const [quickAnswerDelay, setQuickAnswerDelay] = useQuickAnswerDelay();
   const [resizeImageAttachments, setResizeImageAttachments] = useResizeImageAttachments();
   const {
     theme,
@@ -598,6 +604,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Rich text composer`]
       : []),
     ...(settings.sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut ? [gt`Send shortcut`] : []),
+    ...(quickAnswerDelay !== DEFAULT_QUICK_ANSWER_DELAY ? [gt`Auto-submit quick answers`] : []),
     ...(resizeImageAttachments !== DEFAULT_RESIZE_IMAGE_ATTACHMENTS
       ? [gt`Resize image attachments`]
       : []),
@@ -809,6 +816,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     });
     setHiddenNavigationEntries([]);
+    setQuickAnswerDelay(DEFAULT_QUICK_ANSWER_DELAY);
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();
   };
@@ -1339,6 +1347,7 @@ export function ChatSettingsPanel() {
   ] as const;
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const [quickAnswerDelay, setQuickAnswerDelay] = useQuickAnswerDelay();
   const [resizeImageAttachments, setResizeImageAttachments] = useResizeImageAttachments();
 
   return (
@@ -1410,6 +1419,44 @@ export function ChatSettingsPanel() {
                       {option.label}
                       {settings.sendShortcut === option.value && <CheckIcon aria-hidden="true" />}
                     </span>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("quick-answer-delay")}
+          devicePreference
+          description={gt`For single-choice questions above the composer, select the same option again to undo before time runs out.`}
+          resetAction={
+            quickAnswerDelay !== DEFAULT_QUICK_ANSWER_DELAY ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset to default`}
+                onClick={() => setQuickAnswerDelay(DEFAULT_QUICK_ANSWER_DELAY)}
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={quickAnswerDelay}
+              onValueChange={(value) => {
+                if (value !== null) setQuickAnswerDelay(value);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-40"
+                aria-label={gt`Auto-submit quick answers`}
+              >
+                <SelectValue>
+                  {quickAnswerDelay === 0 ? gt`Off` : gt`${{ seconds: quickAnswerDelay }}s`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {QUICK_ANSWER_DELAYS.map((seconds) => (
+                  <SelectItem hideIndicator key={seconds} value={seconds}>
+                    {seconds === 0 ? gt`Off` : gt`${{ seconds }}s`}
                   </SelectItem>
                 ))}
               </SelectPopup>

@@ -1,5 +1,5 @@
 import { projectChatBreadcrumb } from "@t3tools/shared/projectChatTitle";
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -29,7 +29,7 @@ import * as Schema from "effect/Schema";
 import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MessageCircleQuestionIcon } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useContext, useState } from "react";
 
 import { isElectron } from "~/env";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
@@ -58,6 +58,8 @@ import {
   type QuestionSource,
   type QuestionThreadGroup,
 } from "./questions.logic";
+import { readQuickAnswerDelay } from "../../hooks/useQuickAnswerDelay";
+import { quickAnswerCountdown, startQuickAnswerCountdown } from "./quickAnswerCountdown";
 import { QuickQuestion } from "./QuickQuestion";
 import { useOpenQuestionSources } from "./useOpenQuestions";
 
@@ -219,6 +221,8 @@ export const QuestionCard = memo(function QuestionCard({
   const keepDraft = canOperate && source.origin === "t3_question";
   const draftKey =
     "t3:question:" + userInputDraftKey(environmentId, item.threadId, prompt.requestId);
+  const registry = useContext(RegistryContext);
+  const countdown = useAtomValue(quickAnswerCountdown(draftKey));
   const [saved] = useState(() =>
     keepDraft ? readLocalStorageValue(draftKey, null, QuestionDraft) : null,
   );
@@ -262,17 +266,31 @@ export const QuestionCard = memo(function QuestionCard({
     );
   };
   const updateAnswer = (id: string, answer: PendingUserInputDraftAnswer) => {
+    countdown?.cancel();
     const next = { ...drafts, [id]: answer };
     setDrafts(next);
     saveDrafts(next);
+    return next;
   };
-  const toggleOption = (questionId: string, optionValue: string) => {
+  const toggleOption = (questionId: string, optionValue: string, quick = false) => {
     const question = prompt.questions.find((entry) => entry.id === questionId);
     if (question === undefined) return false;
-    updateAnswer(
+    const next = updateAnswer(
       questionId,
       togglePendingUserInputOptionSelection(question, drafts[questionId], optionValue),
     );
+    if (quick && !question.multiSelect && next[questionId]?.selectedOptionValues?.length) {
+      const delay = readQuickAnswerDelay();
+      if (delay > 0) {
+        startQuickAnswerCountdown(
+          registry,
+          draftKey,
+          { ...threadRef, requestId: prompt.requestId, revision: prompt.revision },
+          delay,
+          () => void sendAnswers(next),
+        );
+      }
+    }
     return true;
   };
   const changeCustomAnswer = (value: string) => {
@@ -290,7 +308,11 @@ export const QuestionCard = memo(function QuestionCard({
   const canSubmit = progress.isComplete && (!compact || hasQuestionDraft(answers));
   const submit = async () => {
     if (!canSubmit || busy || !canOperate) return;
-    const resolved = buildPendingUserInputAnswers(prompt.questions, answers);
+    countdown?.cancel();
+    await sendAnswers(answers);
+  };
+  const sendAnswers = async (picks: Record<string, PendingUserInputDraftAnswer>) => {
+    const resolved = buildPendingUserInputAnswers(prompt.questions, picks);
     if (resolved === null) return;
     setBusy(true);
     setError(null);
@@ -317,6 +339,7 @@ export const QuestionCard = memo(function QuestionCard({
   };
   const dismissQuestion = async () => {
     if (busy) return;
+    countdown?.cancel();
     setBusy(true);
     setError(null);
     const result = await dismiss({
@@ -356,6 +379,7 @@ export const QuestionCard = memo(function QuestionCard({
           <Textarea
             size="sm"
             rows={1}
+            onFocus={countdown?.cancel}
             onKeyDown={
               compact
                 ? (event) => {
@@ -440,7 +464,11 @@ export const QuestionCard = memo(function QuestionCard({
         question={activeQuestion}
         selected={progress.selectedOptionValues}
         disabled={busy || !canOperate}
-        onToggle={toggleOption}
+        seconds={countdown?.seconds}
+        onExpand={countdown?.cancel}
+        onToggle={(id, value, collapsed) =>
+          toggleOption(id, value, collapsed && prompt.questions.length === 1)
+        }
         onDismiss={dismissQuestion}
         cwd={cwd}
         threadRef={threadRef}
