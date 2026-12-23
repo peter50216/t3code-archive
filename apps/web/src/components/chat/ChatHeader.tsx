@@ -126,13 +126,14 @@ export const ChatHeader = memo(function ChatHeader({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The fixed controls grow as worker counts change.
   useEffect(() => {
     const header = breadcrumbContainerRef.current;
-    if (!header || !progressTarget) return;
-    const stopObserving = observeResize(progressTarget, ([entry]) => {
-      if (entry) header.style.marginRight = `calc(${entry.contentRect.width}px + 0.25rem)`;
+    const controls = progressTarget?.closest("[data-panel-layout-controls]");
+    if (!header || !controls) return;
+    const stopObserving = observeResize(controls, ([entry]) => {
+      if (entry) header.style.paddingRight = `calc(${entry.contentRect.width}px + 0.75rem)`;
     });
     return () => {
       stopObserving();
-      header.style.removeProperty("margin-right");
+      header.style.removeProperty("padding-right");
     };
   }, [progressTarget]);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);

@@ -198,9 +198,18 @@ function ProjectChat({
   ].join(", ");
   const progressContent = (
     <>
-      <T>Progress</T>
-      {badges.map(({ Icon, color, count }) => (
-        <span key={color} className="inline-flex items-center gap-0.5 tabular-nums">
+      {progressTarget && <ListChecksIcon className="size-4 sm:hidden" />}
+      <span className={progressTarget ? "max-sm:hidden" : undefined}>
+        <T>Progress</T>
+      </span>
+      {badges.map(({ Icon, color, count }, index) => (
+        <span
+          key={color}
+          className={cn(
+            "inline-flex items-center gap-0.5 tabular-nums",
+            progressTarget && index > 0 && "max-sm:hidden",
+          )}
+        >
           <Icon className={cn("size-3.5", color)} />
           {count}
         </span>
