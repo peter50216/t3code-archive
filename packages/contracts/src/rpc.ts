@@ -561,6 +561,8 @@ export const WS_METHODS = {
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
   projectsCreateStaff: "projects.createStaff",
+  projectsListAntigravityGrants: "projects.listAntigravityGrants",
+  projectsRevokeAntigravityGrants: "projects.revokeAntigravityGrants",
   projectsUpdateStaffScope: "projects.updateStaffScope",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1888,6 +1890,33 @@ const WsProjectsCreateStaffRpc = Rpc.make(WS_METHODS.projectsCreateStaff, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+export const AntigravityPermission = Schema.Struct({
+  kind: Schema.Literals(["execute", "read", "edit"]),
+  path: Schema.String,
+  command: Schema.NullOr(Schema.String),
+  bypassSandbox: Schema.NullOr(Schema.Boolean),
+});
+export const AntigravityGrant = Schema.Struct({
+  id: Schema.String,
+  ...AntigravityPermission.fields,
+});
+export type AntigravityGrant = typeof AntigravityGrant.Type;
+
+const WsProjectsListAntigravityGrantsRpc = Rpc.make(WS_METHODS.projectsListAntigravityGrants, {
+  payload: Schema.Struct({ projectId: ProjectId }),
+  success: Schema.Array(AntigravityGrant),
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsRevokeAntigravityGrantsRpc = Rpc.make(WS_METHODS.projectsRevokeAntigravityGrants, {
+  payload: Schema.Struct({
+    projectId: ProjectId,
+    target: Schema.Union([Schema.Struct({ id: TrimmedNonEmptyString }), Schema.Literal("all")]),
+  }),
+  success: Schema.Void,
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsUpdateStaffScopeRpc = Rpc.make(WS_METHODS.projectsUpdateStaffScope, {
   payload: ProjectUpdateStaffScopeInput,
   success: Schema.Void,
@@ -3024,6 +3053,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsSearchContentsRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsCreateStaffRpc,
+  WsProjectsListAntigravityGrantsRpc,
+  WsProjectsRevokeAntigravityGrantsRpc,
   WsProjectsUpdateStaffScopeRpc,
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,

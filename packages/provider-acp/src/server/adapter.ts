@@ -21,6 +21,7 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type OrchestrationV2WebSearchResult,
+  type ProjectId,
   type ProviderApprovalDecision,
   type ProviderApprovalOption,
   type ProviderInstanceId,
@@ -653,6 +654,20 @@ export interface AcpAdapterFlavor {
     policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => AcpPermissionDisposition;
+  readonly permissionGrant?: (
+    request: EffectAcpSchema.RequestPermissionRequest,
+    thread: { readonly projectId: ProjectId; readonly id: ThreadId },
+    tracked: AcpToolCallState | undefined,
+  ) =>
+    | {
+        readonly key: string;
+        readonly once: string;
+        readonly nativeSession: boolean;
+        readonly options: ReadonlyArray<ProviderApprovalOption>;
+        readonly hasProjectGrant: Effect.Effect<boolean>;
+        readonly rememberProject: Effect.Effect<boolean>;
+      }
+    | undefined;
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => ReadonlyArray<ProviderApprovalOption>;
@@ -9088,6 +9103,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           params: EffectAcpSchema.RequestPermissionRequest,
           generation: number,
           transportRequestId: string,
+          approvalOptions: ReadonlyArray<ProviderApprovalOption> | undefined,
         ) {
           yield* closeTextStreams(context);
           const parsed = parsePermissionRequest(params);
@@ -9096,7 +9112,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               ? context.tools.get(params.toolCall.toolCallId)
               : undefined;
           const presentation = flavor.approvalPresentation?.(params, parsed, tracked);
-          const approvalOptions = flavor.approvalOptions?.(params);
           const nativeRequestId = params.toolCall.toolCallId;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
             driver,
@@ -10081,6 +10096,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             readonly scope?: Scope.Scope;
           } = {},
         ) {
+          const sessionGrants = new Set<string>();
           yield* targetRuntime.getEvents().pipe(
             Stream.runForEach((event) => {
               if (event._tag === "EventStreamBarrier") {
@@ -10263,16 +10279,33 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     };
                   }
                   const approvalContext = yield* activeContext;
+                  const grant = flavor.permissionGrant?.(
+                    params,
+                    approvalContext.input.appThread,
+                    params.sessionId === (yield* Ref.get(activeSessionId))
+                      ? approvalContext.tools.get(params.toolCall.toolCallId)
+                      : undefined,
+                  );
+                  if (grant && (sessionGrants.has(grant.key) || (yield* grant.hasProjectGrant))) {
+                    return {
+                      _tag: "Immediate" as const,
+                      response: { outcome: { outcome: "selected", optionId: grant.once } } as const,
+                    };
+                  }
+                  const offeredOptions = grant?.options ?? flavor.approvalOptions?.(params);
                   if (approvalContext !== null) {
                     yield* applySteerBoundaryPermissionRequest(approvalContext, params);
                   }
                   return {
                     _tag: "Pending" as const,
+                    grant,
+                    offeredOptions,
                     pending: yield* beginApprovalRequest(
                       approvalContext,
                       params,
                       handlerGeneration,
                       transportRequestId,
+                      offeredOptions,
                     ),
                   };
                 }),
@@ -10318,17 +10351,41 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   ).pipe(Effect.asVoid),
                 ),
               );
-              // A card that never offered "this session" (Kiro's, whose
-              // allow_always saves a workspace rule) cannot be answered with
-              // it by a stale client or a hand-made respond call.
-              const offeredOptions = flavor.approvalOptions?.(params);
-              const decision =
-                answered === "acceptForSession" &&
-                offeredOptions !== undefined &&
-                !offeredOptions.some((option) => option.decision === "acceptForSession")
-                  ? "accept"
-                  : answered;
-              if (decision === "accept" || decision === "acceptForSession") {
+              const { grant, offeredOptions } = admitted.value;
+              const synthetic =
+                grant !== undefined &&
+                (answered === "acceptAlways" ||
+                  (answered === "acceptForSession" && !grant.nativeSession));
+              if (synthetic) {
+                const saved = yield* runRuntimeCallbackAtGeneration(
+                  handlerGeneration,
+                  Effect.gen(function* () {
+                    if (answered === "acceptForSession") {
+                      sessionGrants.add(grant.key);
+                    } else if (!(yield* grant.rememberProject)) {
+                      yield* emitNotice(context, {
+                        severity: "warning",
+                        title: "Project permission not saved",
+                        description:
+                          "T3 Code approved this request once. It could not save the permission for future requests.",
+                      });
+                    }
+                  }),
+                );
+                if (Option.isNone(saved)) return yield* Effect.never;
+              }
+              // A stale response must never create a native rule that the card did not offer.
+              const decision = synthetic
+                ? "accept"
+                : answered === "acceptAlways"
+                  ? "cancel"
+                  : answered === "acceptForSession" &&
+                      offeredOptions !== undefined &&
+                      !offeredOptions.some((option) => option.decision === "acceptForSession")
+                    ? "accept"
+                    : answered;
+              // Exact grants never authorize the separate ACP terminal for a whole turn or session.
+              if (!synthetic && (decision === "accept" || decision === "acceptForSession")) {
                 clientPolicyGrants.recordApproval({
                   toolKind: parsedPermission.kind,
                   scope: decision === "acceptForSession" ? "session" : "turn",

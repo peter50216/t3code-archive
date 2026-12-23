@@ -4,7 +4,7 @@ import {
   approvalTextParts,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
-  PROJECT_APPROVAL_LABEL,
+  approvalOptionLabel,
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
   type ThreadPendingApproval,
@@ -273,7 +273,7 @@ export function PendingApprovalCard(props: {
           .map((option) => (
             <Button
               key={option.decision}
-              label={option.scope === "project" ? m(PROJECT_APPROVAL_LABEL) : option.label}
+              label={approvalOptionLabel(option, m)}
               tone={
                 option.decision === "accept"
                   ? "primary"

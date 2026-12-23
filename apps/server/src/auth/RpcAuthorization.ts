@@ -206,6 +206,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsSearchEntries]: AuthFilesystemReadScope,
   [WS_METHODS.projectsWriteFile]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsCreateStaff]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsListAntigravityGrants]: AuthSettingsWriteScope,
+  [WS_METHODS.projectsRevokeAntigravityGrants]: AuthSettingsWriteScope,
   [WS_METHODS.projectsUpdateStaffScope]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsEnsureScratch]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,

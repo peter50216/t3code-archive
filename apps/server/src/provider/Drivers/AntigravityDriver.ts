@@ -50,6 +50,8 @@ import {
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import * as SqlClient from "effect/sql/SqlClient";
+import { makeAntigravityGrants } from "../acp/AntigravityGrants.ts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   antigravityExpandsSkillsConfigHome,
@@ -373,6 +375,7 @@ function refreshFailureDetail(cause: unknown) {
 }
 
 export type AntigravityDriverEnv =
+  | SqlClient.SqlClient
   | AntigravityInstallation.AntigravityInstallation
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
@@ -409,6 +412,7 @@ export const AntigravityDriver: ProviderDriver<
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const grants = makeAntigravityGrants(yield* SqlClient.SqlClient);
     const host = yield* ProviderHost.ProviderHost;
     const selfInvocation = yield* resolveSelfInvocation();
     const driverScope = yield* Effect.scope;
@@ -1224,6 +1228,7 @@ export const AntigravityDriver: ProviderDriver<
       ]) {
         const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
         return yield* makeAntigravityAdapter({
+          grants,
           instanceId,
           selfInvocation,
           makeRuntime,

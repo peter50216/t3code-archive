@@ -19,6 +19,17 @@ When Codex asks to run a built-in T3 Code tool, such as starting a delegate, cho
 
 Open **Settings → Tools → T3 Code tools** to revoke an approval. On mobile, open **Settings → Threads → T3 Code tools**. **Reset all** clears the approvals shown by your current filters.
 
+## Antigravity permissions
+
+Open the approval menu to see which permissions you can save.
+
+- **Allow for this thread** lets T3 Code remember the action until the session ends. If Antigravity offers its own persistent approval, this option uses Antigravity's rule.
+- **Allow for this project** saves the permission on the server. It applies to all threads in this project, including delegated threads.
+
+T3 Code matches the full command and working directory, or one file path and the requested operation. A change to the sandbox flag requires a new approval. T3 Code skips saved permissions when Antigravity sends a security warning.
+
+In the web or desktop app, open the project's settings. Under **Antigravity permissions**, select **Revoke** for one entry or **Clear all** for the project. This only removes permissions that T3 Code saved for the project.
+
 ## Git push hooks below Full access
 
 When an agent below **Full access** opens a PR using T3 Code's built-in pull request tool and the push would execute local Git hooks (`pre-push`, `reference-transaction`, or `hook.<name>.command`), T3 Code prompts you every time—naming the branch and hook files/commands—before pushing.

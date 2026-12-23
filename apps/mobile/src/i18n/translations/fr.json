@@ -8312,7 +8312,9 @@
     ]
   ],
   "a413c99814db28ad": "Approbation des hooks de push",
+  "39af2e9898821799": "Autoriser pour ce projet",
   "c28f422543af48ca": "Toujours autoriser dans ce projet",
+  "53ba69bbc26f9ad6": "Autoriser pour ce fil",
   "a27e1df3756e7612": "Exécuter les hooks de push de ce dépôt ?",
   "cd0fd292769f4198": "Fichier de hook",
   "86fd5e56fce46f08": "Hook configuré",

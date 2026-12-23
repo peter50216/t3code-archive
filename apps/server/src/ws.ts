@@ -326,6 +326,7 @@ import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import { listLinkedPullRequestThreads } from "./pullRequest/linkedThreads.ts";
 import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
+import { makeAntigravityGrants } from "./provider/acp/AntigravityGrants.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
@@ -3396,6 +3397,11 @@ const layerWsRpc = (
         const webPush = yield* WebPushNotifications.WebPushNotifications;
         const currentSessionId = currentSession.sessionId;
         const sql = yield* SqlClient.SqlClient;
+        const grants = makeAntigravityGrants(sql);
+        const grantError = () =>
+          new OrchestrationDispatchCommandError({
+            message: "Could not access Antigravity permissions.",
+          });
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
           | ThreadManagementService.ThreadManagementService
@@ -4625,6 +4631,10 @@ const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
+          [WS_METHODS.projectsListAntigravityGrants]: ({ projectId }) =>
+            grants.list(projectId).pipe(Effect.mapError(grantError)),
+          [WS_METHODS.projectsRevokeAntigravityGrants]: ({ projectId, target }) =>
+            grants.revoke(projectId, target).pipe(Effect.mapError(grantError)),
           [WS_METHODS.projectsUpdateStaffScope]: Effect.fn("Projects.updateStaffScope")(
             function* (input) {
               yield* projectService.update({

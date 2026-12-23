@@ -7,6 +7,7 @@ import {
   extractAntigravityCommand,
   extractAntigravityElicitationForm,
   extractAntigravityUserInputQuestion,
+  antigravityPermissionGrant,
   antigravityApprovalOptions,
   antigravityApprovalPresentation,
   antigravitySubagentOutput,
@@ -148,6 +149,70 @@ describe("Antigravity permissions and questions", () => {
       { optionId: "stop-this-command", name: "Deny", kind: "reject_once" },
     ],
   } satisfies EffectAcpSchema.RequestPermissionRequest;
+
+  it("only offers both scopes for exact, unambiguous requests with an allow-once option", () => {
+    const options = permissionRequest.options.slice(1);
+    const command = { CommandLine: "git status", Cwd: "/repo" };
+    const grant = (rawInput: unknown, kind: "execute" | "read" | "edit" = "execute") =>
+      antigravityPermissionGrant({
+        ...permissionRequest,
+        options,
+        toolCall: { toolCallId: "call", kind, rawInput },
+      });
+    const exact = grant(command);
+    expect(exact?.options).toContainEqual({
+      decision: "acceptForSession",
+      label: "Allow for this thread",
+    });
+    expect(exact?.options).toContainEqual({
+      decision: "acceptAlways",
+      scope: "project",
+      label: "Allow for this project",
+    });
+    expect(grant({ ...command, Cwd: "/repo/./" })?.key).toBe(exact?.key);
+    for (const suffix of [" && pwd", ";pwd", " | pwd", " $(pwd)", " $PWD", " "]) {
+      expect(grant({ ...command, CommandLine: command.CommandLine + suffix })?.key).not.toBe(
+        exact?.key,
+      );
+    }
+    expect(grant({ ...command, BypassSandbox: true })?.key).not.toBe(
+      grant({ ...command, BypassSandbox: false })?.key,
+    );
+    for (const input of [
+      null,
+      {},
+      { CommandLine: "pwd" },
+      { ...command, Cwd: "." },
+      { ...command, cwd: "/tmp" },
+      { ...command, BypassSandbox: "true" },
+      { ...command, Cwd: "/repo/link/.." },
+      { ...command, env: {} },
+    ]) {
+      expect(grant(input)).toBeUndefined();
+    }
+    const read = grant({ AbsolutePath: "/repo/a" }, "read");
+    expect(read).toBeDefined();
+    expect(grant({ TargetFile: "/repo/a" }, "edit")?.key).not.toBe(read?.key);
+    expect(grant({ AbsolutePath: "/repo/b" }, "read")?.key).not.toBe(read?.key);
+    expect(grant({ AbsolutePath: "/repo/*" }, "read")).toBeUndefined();
+    expect(grant({ TargetFile: "/repo/a", CodeContent: "x" }, "edit")).toBeDefined();
+    expect(grant({ AbsolutePath: "/repo/a", path: "/repo/b" }, "read")).toBeUndefined();
+    const request = {
+      ...permissionRequest,
+      toolCall: { ...permissionRequest.toolCall, rawInput: command },
+    };
+    expect(
+      antigravityPermissionGrant(request, {
+        toolCallId: request.toolCall.toolCallId,
+        data: { rawInput: { ...command, BypassSandbox: true } },
+      }),
+    ).toBeUndefined();
+    expect(antigravityPermissionGrant(request)?.nativeSession).toBe(true);
+    expect(antigravityPermissionGrant({ ...request, options: [] })).toBeUndefined();
+    expect(
+      antigravityPermissionGrant({ ...request, _meta: { "agy.security.warning": {} } }),
+    ).toBeUndefined();
+  });
 
   it("surfaces the agent's prompt injection warning on the remembered approval", () => {
     const risky = {
