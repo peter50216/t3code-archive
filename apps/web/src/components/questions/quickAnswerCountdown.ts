@@ -2,10 +2,15 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { serverEnvironment } from "../../state/server";
 
-type Countdown = { seconds: number; cancel: () => void };
+export type QuickAnswerCountdown = {
+  seconds: number;
+  delay: number;
+  deadline: number;
+  cancel: () => void;
+};
 
 export const quickAnswerCountdown = Atom.family((_draftKey: string) =>
-  Atom.make<Countdown | null>(null),
+  Atom.make<QuickAnswerCountdown | null>(null),
 );
 
 export function startQuickAnswerCountdown(
@@ -60,7 +65,7 @@ export function startQuickAnswerCountdown(
       return;
     }
     const seconds = Math.ceil(remaining / 1000);
-    registry.set(atom, { seconds, cancel });
+    registry.set(atom, { seconds, delay, deadline, cancel });
     timer = setTimeout(tick, remaining - (seconds - 1) * 1000);
   };
   tick();

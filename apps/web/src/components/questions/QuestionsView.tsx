@@ -464,7 +464,7 @@ export const QuestionCard = memo(function QuestionCard({
         question={activeQuestion}
         selected={progress.selectedOptionValues}
         disabled={busy || !canOperate}
-        seconds={countdown?.seconds}
+        countdown={countdown}
         onExpand={countdown?.cancel}
         onToggle={(id, value, collapsed) =>
           toggleOption(id, value, collapsed && prompt.questions.length === 1)
