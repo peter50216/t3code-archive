@@ -8,7 +8,9 @@ import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
+  ProjectId,
   RunId,
+  STAFF_PROJECT_ID_PREFIX,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -1229,6 +1231,60 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   await expect
     .element(page.getByRole("button", { name: "Preview /tmp/Fight Night Round 3 (USA).7z" }))
     .not.toBeInTheDocument();
+});
+
+it("toggles the workspace controls in a Topic Staff chat", async () => {
+  const projectId = ProjectId.make(STAFF_PROJECT_ID_PREFIX + "release");
+  const thread = { ...threadWithHistory("staff-panel", 1), projectId, projectChat: {} };
+  using _environment = installFakeEnvironment([thread], {
+    extraProjects: [{ id: projectId, title: "Release" }],
+  });
+  const openTerminal = vi.fn(() => Effect.never);
+  using _open = answerRpc(WS_METHODS.terminalOpen, openTerminal);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  const details = page.getByRole("button", { name: "Toggle thread details panel" });
+  const terminal = page.getByRole("button", { name: "Toggle terminal drawer" });
+  const panel = page.getByRole("button", { name: "Toggle right panel" });
+  await details.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-thread-details-card]")).toBeVisible(),
+  );
+  await details.click();
+  await expect.element(details).toHaveAttribute("aria-pressed", "false");
+  await terminal.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-thread-terminal-drawer]")).toBeVisible(),
+  );
+  await vi.waitFor(() =>
+    expect(openTerminal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: thread.id,
+        cwd: "/workspace/Release",
+      }),
+    ),
+  );
+  await terminal.click();
+  await expect.element(terminal).toHaveAttribute("aria-pressed", "false");
+  await panel.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-workspace-area="panel"]')).toBeVisible(),
+  );
+  await panel.click();
+  await expect.element(panel).toHaveAttribute("aria-pressed", "false");
+  await expect.element(page.getByRole("button", { name: "Coordinator settings" })).toBeVisible();
 });
 
 it("opening the right panel keeps the chat on screen", async () => {

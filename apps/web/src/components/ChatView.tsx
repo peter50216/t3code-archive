@@ -1425,7 +1425,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
-  const rightPanelOpen = !isStaff && rightPanelState.isOpen;
+  const rightPanelOpen = rightPanelState.isOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
@@ -1437,7 +1437,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadKey,
     panelAnimationDurationMs,
   );
-  const rightPanelPresent = !isStaff && rightPanelPresence.present;
+  const rightPanelPresent = rightPanelPresence.present;
   const rightPanelControlsInPanel =
     shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
@@ -3436,8 +3436,8 @@ export default function ChatView(props: ChatViewProps) {
       focusComposerStable();
     },
     commands: {
-      ...(!isStaff && terminalShortcuts),
-      ...(!isStaff && rightPanelShortcuts),
+      ...terminalShortcuts,
+      ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
         if (!activeRightPanelSurface) return false;
@@ -4187,7 +4187,7 @@ export default function ChatView(props: ChatViewProps) {
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
-  const panelLayoutControls = !isStaff && (
+  const panelLayoutControls = (
     <WorkspaceTitlebarControls
       showMaximizeControl={!shouldUsePlanSidebarSheet}
       rightPanelOpen={rightPanelOpen}
@@ -4862,7 +4862,7 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {embedded || isStaff ? null : (
+            {embedded ? null : (
               <>
                 <BranchRestoreConfirmHost
                   threadKey={activeThreadKey}
@@ -4956,7 +4956,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </ProjectChatLayout>
 
-        {embedded || isStaff ? null : (
+        {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
@@ -4972,7 +4972,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddTerminalContext={addTerminalContextToDraftStable}
           />
         )}
-        {activeThreadRef && !embedded && !isStaff ? (
+        {activeThreadRef && !embedded ? (
           <RightPanelTerminalReconciler threadRef={activeThreadRef} />
         ) : null}
       </div>
