@@ -22,7 +22,17 @@ import {
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
-import { ProjectChatModelField, projectChatModelChoices } from "../chat/ProjectChatSettingsDialog";
+import { ProjectRoleModelsEditor } from "./ProjectRoleModelsEditor";
+import {
+  changeRoles,
+  clearLegacyModels,
+  globalRoles,
+  legacyRoles,
+  type RoleChanges,
+} from "./projectRoleModels";
+import { useDestinationThreadShells } from "~/state/entities";
+import { threadEnvironment } from "~/state/threads";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
@@ -36,6 +46,7 @@ import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
+  useSettingsControlLock,
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingResetButton,
   SettingsRow,
@@ -280,49 +291,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   );
 
-  const chatModels = projectChatModelChoices(providers, settings, null);
-  const mixedChatModels = useScopedSettingsMixed([
-    "projectChatPrimaryModel",
-    "projectChatFallbackModel",
-    "projectChatWorkerModel",
-    "projectChatReviewModel",
-  ]);
-  const chatRow =
-    !isProjectScope && representative?.serverConfig?.environment.capabilities.projectChat ? (
-      <SettingsRow
-        serverScoped
-        settingKeys={[
-          "projectChatPrimaryModel",
-          "projectChatFallbackModel",
-          "projectChatWorkerModel",
-          "projectChatReviewModel",
-        ]}
-        mixed={mixedChatModels}
-        {...searchableSetting("project-chat-models")}
-        description={gt`These models apply to project chats on this server unless a project overrides them.`}
-        control={
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-            {(
-              [
-                ["projectChatPrimaryModel", gt`Project chat`, gt`Automatic`],
-                ["projectChatFallbackModel", gt`When the quota runs out`, gt`Automatic`],
-                ["projectChatWorkerModel", gt`Worker`, gt`Same as project chat`],
-                ["projectChatReviewModel", gt`Review`, gt`Same as project chat`],
-              ] as const
-            ).map(([key, label, inherit]) => (
-              <ProjectChatModelField
-                key={key}
-                label={label}
-                inherit={inherit}
-                models={chatModels}
-                value={settings[key] ?? undefined}
-                onChange={(value) => updateSettings({ [key]: value ?? null })}
-              />
-            ))}
-          </div>
-        }
-      />
-    ) : null;
+  const chatRow = representative?.serverConfig?.environment.capabilities.projectChat ? (
+    <ProjectRoleSettings {...searchableSetting("project-chat-models")} />
+  ) : null;
   const fallbackRow = !isProjectScope ? (
     <SettingsRow
       serverScoped
@@ -683,5 +654,104 @@ export function WorktreeSubmodulesRow() {
         </Select>
       }
     />
+  );
+}
+
+function ProjectRoleSettings({ id, title }: { id: string; title: string }) {
+  const { target, targets, connectedEnvironments } = useSettingsScope();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
+  const projectId = target?.projectId ?? null;
+  const settings =
+    (projectId === null
+      ? target?.settings
+      : connectedEnvironments.find((env) => env.environmentId === target?.environmentId)
+          ?.serverConfig?.settings) ?? DEFAULT_SERVER_SETTINGS;
+  const providers = target
+    ? (providersByEnvironment.get(target.environmentId) ?? EMPTY_SERVER_PROVIDERS)
+    : EMPTY_SERVER_PROVIDERS;
+  const threads = useDestinationThreadShells(projectId !== null);
+  const chats = threads.filter(
+    (thread) =>
+      thread.projectChat &&
+      !thread.archivedAt &&
+      targets.some(
+        (candidate) =>
+          candidate.environmentId === thread.environmentId &&
+          candidate.projectId === thread.projectId,
+      ),
+  );
+  const chat = chats.find(
+    (thread) => thread.environmentId === target?.environmentId && thread.projectId === projectId,
+  );
+  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
+  const updateSettings = useUpdateScopedSettings();
+  const keys = ["projectRoleModels"] as const;
+  const { reason } = useSettingsControlLock({ serverScoped: true, settingKeys: keys });
+  const value =
+    projectId === null
+      ? globalRoles(settings, providers)
+      : {
+          ...legacyRoles(chat?.projectChat),
+          ...target?.settings.projectSettingsOverrides[projectId]?.projectRoleModels,
+        };
+  const save = (changes: RoleChanges | null) => {
+    updateSettings(
+      { projectRoleModels: {}, ...(projectId === null ? clearLegacyModels : {}) },
+      {
+        roleModels: (previous, environmentId, id) => {
+          if (!changes) return {};
+          const base =
+            id === null
+              ? globalRoles(
+                  previous,
+                  providersByEnvironment.get(environmentId) ?? EMPTY_SERVER_PROVIDERS,
+                )
+              : {
+                  ...legacyRoles(
+                    chats.find(
+                      (thread) => thread.environmentId === environmentId && thread.projectId === id,
+                    )?.projectChat,
+                  ),
+                  ...previous.projectSettingsOverrides[id]?.projectRoleModels,
+                };
+          return changeRoles(base, changes);
+        },
+        onSaved: (environmentId) => {
+          for (const thread of chats) {
+            if (
+              thread.environmentId !== environmentId ||
+              !thread.projectChat ||
+              !Object.keys(legacyRoles(thread.projectChat)).length
+            )
+              continue;
+            const { focus, pinnedThreadIds } = thread.projectChat;
+            void updateMetadata({
+              environmentId,
+              input: { threadId: thread.id, projectChat: { focus, pinnedThreadIds } },
+            });
+          }
+        },
+      },
+    );
+  };
+  return (
+    <SettingsRow
+      serverScoped
+      id={id}
+      title={title}
+      settingKeys={keys}
+      onResetOverride={() => save(null)}
+    >
+      {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
+      <div inert={reason !== undefined}>
+        <ProjectRoleModelsEditor
+          providers={providers}
+          settings={settings}
+          projectId={projectId}
+          value={value}
+          onChange={(role, list) => save({ [role]: list })}
+        />
+      </div>
+    </SettingsRow>
   );
 }

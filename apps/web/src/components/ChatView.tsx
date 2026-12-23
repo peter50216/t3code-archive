@@ -1389,6 +1389,13 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelState = poppedOut
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
+  const [settingsThreadKey, setSettingsThreadKey] = useState<string | null>(null);
+  if (settingsThreadKey !== null && settingsThreadKey !== routeThreadKey)
+    setSettingsThreadKey(null);
+  const setProjectChatSettingsOpen = useStableCallback((open: boolean) =>
+    setSettingsThreadKey(open ? routeThreadKey : null),
+  );
+  const openProjectChatSettings = useStableCallback(() => setProjectChatSettingsOpen(true));
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
@@ -4244,6 +4251,9 @@ export default function ChatView(props: ChatViewProps) {
               isServerThread={isServerThread}
               activeThreadTitle={activeThread.title}
               isProjectChat={!!activeThreadShell?.projectChat}
+              onOpenProjectChatSettings={
+                shouldUsePlanSidebarSheet && !embedded ? openProjectChatSettings : undefined
+              }
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
@@ -4264,6 +4274,8 @@ export default function ChatView(props: ChatViewProps) {
         )}
 
         <ProjectChatLayout
+          editing={settingsThreadKey === routeThreadKey}
+          setEditing={setProjectChatSettingsOpen}
           thread={embedded ? null : activeThreadShell}
           projection={serverProjection}
           tasks={projectedSubagents}

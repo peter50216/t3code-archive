@@ -447,6 +447,7 @@ export function applyServerSettingsPatch(
     setAgentMcpServerOff,
     setMcpServerEager,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
+    projectRoleModels,
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
@@ -556,6 +557,7 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    projectRoleModels: projectRoleModels ?? current.projectRoleModels,
     disabledAgentMcpServers: setAgentMcpServerOff
       ? setMembership(
           next.disabledAgentMcpServers,

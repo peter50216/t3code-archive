@@ -152,7 +152,7 @@ export function exhaustedUsageWindow(
   }
 }
 
-export function projectChatDefaults(
+function projectChatDefaults(
   settings: ServerSettings,
   providers: readonly ServerProvider[],
   projectId: ProjectId | null,
@@ -195,14 +195,18 @@ interface ProjectModelContext {
 }
 
 export function resolveProjectRoleModels(
-  input: ProjectModelContext & {
+  input: Omit<ProjectModelContext, "projectId"> & {
+    readonly projectId: ProjectId | null;
     readonly role?: ProjectModelRole | undefined;
     readonly chat?: ProjectChatSettings | null | undefined;
     readonly current?: ModelSelection;
   },
 ): readonly ModelSelection[] {
   const { role = "general", settings, projectId, chat, providers } = input;
-  const project = settings.projectSettingsOverrides[projectId]?.projectRoleModels;
+  const project =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.projectRoleModels;
   const global = settings.projectRoleModels;
   if (project?.[role]) return project[role];
   if (role !== "primary" && role !== "worker") {

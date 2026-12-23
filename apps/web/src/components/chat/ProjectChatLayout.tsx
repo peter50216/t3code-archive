@@ -52,6 +52,8 @@ interface Props {
   childShells: ReadonlyArray<OrchestrationV2ThreadShell>;
   childShellsComplete: boolean;
   sheet: boolean;
+  editing: boolean;
+  setEditing: (open: boolean) => void;
   canOperate: boolean;
   children: ReactNode;
 }
@@ -115,13 +117,14 @@ function ProjectChat({
   childShellsComplete,
   settings,
   sheet,
+  editing,
+  setEditing,
   canOperate,
   children,
 }: Props & { thread: EnvironmentThreadShell; settings: ProjectChatSettings }) {
   const gt = useGT();
   const [collapsed, setCollapsed] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showSettled, setShowSettled] = useState(false);
@@ -224,7 +227,7 @@ function ProjectChat({
     ([a], [b]) => Number(b === focused) - Number(a === focused),
   );
   const write = async (
-    projectChat: ProjectChatSettings | null,
+    projectChat: ProjectChatSettings,
     selected?: EnvironmentThreadShell["modelSelection"],
   ) => {
     const selection = selected ?? thread.modelSelection;
@@ -650,8 +653,7 @@ function ProjectChat({
           project={project}
           current={{
             settings,
-            selection: settings.primaryModel ?? thread.modelSelection,
-            detach: () => write(null),
+            selection: thread.modelSelection,
           }}
           close={() => setEditing(false)}
           save={(selection, next) => write(next, selection)}

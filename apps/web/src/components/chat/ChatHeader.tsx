@@ -19,7 +19,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
+import { Button } from "../ui/button";
+import { ChevronDownIcon, Settings2Icon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -63,6 +64,7 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   isProjectChat?: boolean;
+  onOpenProjectChatSettings?: (() => void) | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -90,6 +92,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle,
   isProjectChat,
+  onOpenProjectChatSettings,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -463,6 +466,17 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isProjectChat && canOperateThread && onOpenProjectChatSettings && (
+        <Button
+          size="icon"
+          variant="ghost-muted"
+          aria-label={gt`Project chat settings`}
+          title={gt`Project chat settings`}
+          onClick={onOpenProjectChatSettings}
+        >
+          <Settings2Icon />
+        </Button>
+      )}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

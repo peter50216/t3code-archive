@@ -18,6 +18,7 @@ import {
   type OrchestrationV2GetThreadProjectionInput,
   type PlanId,
   type ProjectId,
+  type ProjectUpdatePayload,
   type ProjectIconOverride,
   type ProjectScript,
   type ProjectTrackedFolder,
@@ -77,6 +78,7 @@ export interface UpdateProjectInput extends CommandMetadata {
   readonly title?: string;
   readonly workspaceRoot?: string;
   readonly defaultModelSelection?: ModelSelection | null;
+  readonly projectRoleModels?: ProjectUpdatePayload["projectRoleModels"];
   readonly autoPull?: boolean;
   readonly projectIcon?: ProjectIconOverride | null;
   readonly faviconPath?: string | null;
@@ -528,6 +530,7 @@ const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
       }
     | {
         readonly type: "project.update";
+        readonly projectRoleModels?: ProjectUpdatePayload["projectRoleModels"];
         readonly commandId: CommandId;
         readonly projectId: ProjectId;
         readonly title?: string;
@@ -582,6 +585,9 @@ export const updateProject = Effect.fn("EnvironmentCommands.updateProject")(func
     ...(input.defaultModelSelection === undefined
       ? {}
       : { defaultModelSelection: input.defaultModelSelection }),
+    ...(input.projectRoleModels === undefined
+      ? {}
+      : { projectRoleModels: input.projectRoleModels }),
     ...(input.autoPull === undefined ? {} : { autoPull: input.autoPull }),
     ...(input.projectIcon === undefined ? {} : { projectIcon: input.projectIcon }),
     ...(input.faviconPath === undefined ? {} : { faviconPath: input.faviconPath }),

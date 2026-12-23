@@ -269,9 +269,15 @@ it("opens the project chat without a turn and pins an existing conversation with
   await expect.element(panel.getByRole("link", { name: "Venues" })).toBeVisible();
   await page.getByRole("button", { name: "Project chat settings" }).click();
   const settings = page.getByRole("dialog");
-  await expect
-    .element(settings.getByLabelText("Worker", { exact: true }))
-    .toHaveTextContent("Use global default (gpt-5.4)");
+  const worker = settings.getByRole("button", { name: /^Worker/ });
+  await expect.element(worker.getByText("GPT-5.4", { exact: true })).toBeVisible();
+  await worker.click();
+  await settings.getByRole("combobox", { name: "Add model for Worker" }).click();
+  await page.getByRole("option", { name: /GPT-5.5/i }).click();
+  await settings.getByRole("button", { name: /Move GPT-5.5 up/i }).click();
+  await expect.element(worker.getByText("GPT-5.5 → GPT-5.4")).toBeVisible();
+  await settings.getByRole("button", { name: "Reset to default" }).click();
+  await expect.element(worker.getByText("GPT-5.4", { exact: true })).toBeVisible();
   await expect
     .element(settings.getByRole("button", { name: "Project chat defaults" }))
     .toBeVisible();
@@ -290,6 +296,11 @@ it("opens the project chat without a turn and pins an existing conversation with
   await page.viewport(390, 844);
   await expect.element(progressButton).toHaveAccessibleName("Progress, In progress 1");
   expect(progressButton.element().querySelectorAll("svg")).toHaveLength(1);
+  await page.getByRole("button", { name: "Project chat settings" }).click();
+  await expect
+    .element(settings.getByRole("textbox"))
+    .toHaveValue("Choose a venue for the next session");
+  await settings.getByRole("button", { name: "Cancel" }).click();
   await progressButton.click();
   await expect
     .element(page.getByRole("dialog").getByText("Choose a venue for the next session"))

@@ -29,6 +29,7 @@ import {
   scopedSettingsSource,
   selectScopedSettingsEnvironments,
 } from "./scopedSettings";
+import { changeRoles, clearLegacyModels, globalRoles } from "./projectRoleModels";
 import { resolveSettingsScope } from "./settingsScope";
 import { useUpdateScopedSettings } from "./useScopedSettings";
 
@@ -906,6 +907,28 @@ describe("partial object patches at project scope", () => {
 });
 
 describe("model selection patches at project scope", () => {
+  it("resets a role without copying inherited models or restoring a legacy worker", () => {
+    const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectChatWorkerModel: model,
+      projectRoleModels: { primary: [model], worker: [model] },
+      projectChatReviewModel: model,
+    };
+    const reset = applyServerSettingsPatch(settings, {
+      projectRoleModels: changeRoles(globalRoles(settings, []), { worker: null }),
+      ...clearLegacyModels,
+    });
+    expect(reset.projectRoleModels).toEqual({ primary: [model], review: [model] });
+    expect(reset.projectChatWorkerModel).toBeNull();
+    const plan = planScopedSettingsPatch(project, [environment("Server", { settings: reset })], {
+      projectRoleModels: { review: [model] },
+    });
+    expect(plan.serverWrites[0]?.patch.projectSettingsOverrides?.[projectId]).toEqual({
+      projectRoleModels: { review: [model] },
+    });
+  });
+
   const codex = ProviderInstanceId.make("codex");
   const claude = ProviderInstanceId.make("claudeAgent");
   const saved = {
