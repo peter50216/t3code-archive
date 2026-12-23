@@ -5,6 +5,7 @@ import {
   type AttachmentCreateUploadUrlInput,
   type AttachmentCreateUploadUrlResult,
   type AttachmentDeleteInput,
+  type ExecutionEnvironmentCapabilities,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -223,13 +224,14 @@ export function clampFileAttachmentUploadBytes(advertisedMaxUploadBytes: number)
 }
 
 /**
- * A server offers more than the usual cap to a client on a direct route. A client takes the
- * offer only when it can stream the file and its own route is direct.
+ * Only clients that can split a file into separate requests pass the chunk capability.
  */
 export function directFileAttachmentUploadBytes(
   advertisedMaxUploadBytes: number,
   directRoute: boolean,
+  chunked?: NonNullable<ExecutionEnvironmentCapabilities["fileAttachments"]>["chunked"],
 ): number {
+  if (chunked) return Math.min(chunked.maxUploadBytes, PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES);
   return directRoute
     ? Math.min(advertisedMaxUploadBytes, PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES)
     : clampFileAttachmentUploadBytes(advertisedMaxUploadBytes);

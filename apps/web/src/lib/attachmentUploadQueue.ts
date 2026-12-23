@@ -37,6 +37,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
+import { environmentServerConfigsAtom } from "../state/server";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 import { forgetVoiceRecording, readVoiceRecording } from "./voiceRecordingStore";
@@ -145,11 +146,11 @@ function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string)
 
 function uploadBytes(input: {
   readonly url: string;
-  readonly file: File;
+  readonly file: Blob;
   readonly mimeType: string;
   readonly signal: AbortSignal;
   readonly onProgress: (progress: number) => void;
-  readonly onTransportFailure: () => void;
+  readonly onTransientFailure: (network: boolean) => void;
 }): Promise<void> {
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
@@ -169,19 +170,22 @@ function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
+        if (xhr.status === 429 || xhr.status >= 500) input.onTransientFailure(false);
         reject(translatableError(msg`Upload rejected (${{ status: xhr.status }})`));
       }
     });
     xhr.addEventListener("error", () => {
-      input.onTransportFailure();
+      input.onTransientFailure(true);
       reject(translatableError(msg("Upload failed")));
     });
     xhr.addEventListener("timeout", () => {
-      input.onTransportFailure();
+      input.onTransientFailure(true);
       reject(translatableError(msg("Upload timed out")));
     });
     xhr.addEventListener("abort", () => reject(translatableError(msg("Upload cancelled"))));
-    input.signal.addEventListener("abort", () => xhr.abort(), { once: true });
+    const abort = () => xhr.abort();
+    input.signal.addEventListener("abort", abort, { once: true });
+    xhr.addEventListener("loadend", () => input.signal.removeEventListener("abort", abort));
     xhr.send(input.file);
   });
 }
@@ -276,6 +280,13 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     return yield* failUpload(job, msg("This connection cannot upload attachments."));
   }
 
+  const chunked =
+    job.image.type === "file"
+      ? appAtomRegistry.get(environmentServerConfigsAtom).get(job.environmentId)?.environment
+          .capabilities.fileAttachments?.chunked
+      : undefined;
+  const chunkBytes =
+    chunked && file.size > chunked.maxChunkBytes ? chunked.maxChunkBytes : undefined;
   let lastStep = -1;
   let transportFailed = false;
   const result = yield* runAttachmentUploadCycle({
@@ -285,6 +296,7 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     environmentId: job.environmentId,
     upload: {
       ...(job.image.type === "file" ? { type: "file" as const } : {}),
+      ...(chunkBytes ? { chunked: true as const } : {}),
       name: job.image.name,
       mimeType,
       sizeBytes: file.size,
@@ -294,31 +306,46 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       const connection = readPreparedConnection(job.environmentId);
       return connection ? resolveAssetUrl(connection.httpBaseUrl, relativeUrl) : null;
     },
-    transport: (url) =>
-      Effect.tryPromise({
-        try: (signal) =>
-          uploadBytes({
-            url,
-            file,
-            mimeType,
-            signal,
-            onTransportFailure: () => {
-              transportFailed = true;
-            },
-            onProgress: (progress) => {
-              const step = Math.floor(progress * 20);
-              if (step === lastStep || signal.aborted) return;
-              lastStep = step;
-              setUploadState(job.image.id, {
-                status: "uploading",
-                environmentId: job.environmentId,
-                progress,
-                ...(job.previous ? { previous: job.previous } : {}),
-              });
-            },
-          }),
-        catch: attachmentUploadError,
-      }),
+    transport: Effect.fn("WebAttachmentUploads.transfer")(function* (url: string) {
+      const stepBytes = chunkBytes ?? file.size;
+      for (let offset = 0; offset < file.size; offset += stepBytes) {
+        const part = chunkBytes ? file.slice(offset, offset + stepBytes) : file;
+        const target = chunkBytes ? `${url}?offset=${offset}` : url;
+        for (let attempt = 0; ; attempt++) {
+          let transient = false;
+          transportFailed = false;
+          const sent = yield* Effect.tryPromise({
+            try: (signal) =>
+              uploadBytes({
+                url: target,
+                file: part,
+                mimeType,
+                signal,
+                onTransientFailure: (network) => {
+                  transient = true;
+                  transportFailed = network;
+                },
+                onProgress: (fraction) => {
+                  const progress = (offset + fraction * part.size) / file.size;
+                  const step = Math.floor(progress * 100);
+                  if (step <= lastStep || signal.aborted) return;
+                  lastStep = step;
+                  setUploadState(job.image.id, {
+                    status: "uploading",
+                    environmentId: job.environmentId,
+                    progress,
+                    ...(job.previous ? { previous: job.previous } : {}),
+                  });
+                },
+              }),
+            catch: attachmentUploadError,
+          }).pipe(Effect.result);
+          if (sent._tag === "Success") break;
+          if (!chunkBytes || !transient || attempt >= 3) return yield* sent.failure;
+          yield* Effect.sleep(250 * 2 ** attempt);
+        }
+      }
+    }),
   });
   if (result.status === "uploaded") {
     setUploadState(job.image.id, {

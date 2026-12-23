@@ -3,6 +3,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
+  ATTACHMENT_UPLOAD_CHUNK_BYTES,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -12,6 +14,9 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -46,6 +51,7 @@ const AttachmentUploadClaims = Schema.Struct({
   type: Schema.Literals(["image", "file"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("image" as const)),
   ),
+  chunked: Schema.optionalKey(Schema.Literal(true)),
   attachmentId: Schema.String,
   name: Schema.String,
   mimeType: Schema.String,
@@ -95,11 +101,13 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
     attachmentType === "file" ? attachmentFileExtension(name) : undefined,
   );
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
+  const chunked = input.type === "file" && input.chunked;
   const encodedPayload = base64UrlEncode(
     encodeAttachmentUploadClaims({
       version: 1,
       kind: "attachment-upload",
       type: attachmentType,
+      ...(chunked ? { chunked } : {}),
       attachmentId,
       name,
       mimeType: input.mimeType,
@@ -112,6 +120,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
   const signature = yield* signer
     .sign(encodedPayload)
     .pipe(Effect.mapError((cause) => new AttachmentUploadSigningKeyError({ cause })));
+  if (chunked) yield* startChunkSession(attachmentId, expiresAt);
   return {
     attachmentId,
     relativeUrl: `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/${encodedPayload}.${signature}`,
@@ -122,8 +131,8 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
 export const validateAttachmentUploadToken = Effect.fn("AttachmentUpload.validateToken")(function* (
   token: string,
 ) {
-  const [encodedPayload, signature, unexpectedSegment] = token.split(".");
-  if (!encodedPayload || !signature || unexpectedSegment) {
+  const [encodedPayload, signature, ...extra] = token.split(".");
+  if (!encodedPayload || !signature || extra.length > 0) {
     return null;
   }
 
@@ -139,7 +148,11 @@ export const validateAttachmentUploadToken = Effect.fn("AttachmentUpload.validat
   }
 
   const claims = decodeClaims(encodedPayload);
-  if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) {
+  if (!claims) return null;
+  const expiresAt = claims.chunked
+    ? sessions.get(claims.attachmentId)?.expiresAt
+    : claims.expiresAt;
+  if (expiresAt === undefined || expiresAt <= (yield* Clock.currentTimeMillis)) {
     return null;
   }
   return claims;
@@ -200,6 +213,222 @@ const reserveLargeUploadSpace = (directory: string, sizeBytes: number) => {
 export type StoreAttachmentUploadResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly status: number; readonly detail: string };
+
+const publishUpload = Effect.fn("AttachmentUpload.publish")(function* (
+  partPath: string,
+  finalPath: string,
+  receivedBytes: number,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  // Publishing without replacement keeps an upload and its cached text immutable.
+  const published = yield* fileSystem.link(partPath, finalPath).pipe(
+    Effect.as(true),
+    Effect.catch((error) => {
+      if (error.reason._tag === "AlreadyExists") return Effect.succeed(false);
+      return Effect.tryPromise({
+        try: () => NodeFSP.copyFile(partPath, finalPath, NodeFSP.constants.COPYFILE_EXCL),
+        catch: (cause) =>
+          PlatformError.systemError({
+            _tag:
+              cause instanceof Error && "code" in cause && cause.code === "EEXIST"
+                ? "AlreadyExists"
+                : "Unknown",
+            module: "FileSystem",
+            method: "copyFile",
+            pathOrDescriptor: finalPath,
+            cause,
+          }),
+      }).pipe(
+        Effect.as(true),
+        Effect.catchIf(
+          (error) => error.reason._tag === "AlreadyExists",
+          () => Effect.succeed(false),
+        ),
+      );
+    }),
+  );
+  if (!published) {
+    if (Number((yield* fileSystem.stat(finalPath)).size) !== receivedBytes) {
+      return { ok: false, status: 409, detail: "Attachment already uploaded." };
+    }
+    const hashes = yield* Effect.forEach([partPath, finalPath], (file) =>
+      fileSystem.stream(file).pipe(
+        Stream.runFold(
+          () => NodeCrypto.createHash("sha256"),
+          (hash, chunk) => hash.update(chunk),
+        ),
+        Effect.map((hash) => hash.digest("hex")),
+      ),
+    );
+    if (hashes[0] !== hashes[1]) {
+      return { ok: false, status: 409, detail: "Attachment already uploaded." };
+    }
+  }
+  const documents = yield* DocumentText.DocumentText;
+  yield* documents.ensure(finalPath);
+  return { ok: true } satisfies StoreAttachmentUploadResult;
+});
+
+interface ChunkSession {
+  readonly lock: Semaphore.Semaphore;
+  readonly scope: Scope.Closeable;
+  expiresAt: number;
+  offset: number;
+  reserved: boolean;
+  published: boolean;
+  previous?: { offset: number; digest: string };
+}
+
+const sessions = new Map<string, ChunkSession>();
+
+const closeSession = (id: string, session: ChunkSession) =>
+  Effect.suspend(() => {
+    sessions.delete(id);
+    return Scope.close(session.scope, Exit.void);
+  });
+
+const startChunkSession = Effect.fn("AttachmentUpload.startSession")(function* (
+  id: string,
+  expiresAt: number,
+) {
+  const session: ChunkSession = {
+    lock: Semaphore.makeUnsafe(1),
+    scope: yield* Scope.make(),
+    expiresAt,
+    offset: 0,
+    reserved: false,
+    published: false,
+  };
+  sessions.set(id, session);
+  // A request can outlive the WebSocket that minted it. Only idle time counts toward expiry.
+  yield* Effect.gen(function* () {
+    while (sessions.has(id)) {
+      const remaining = session.expiresAt - (yield* Clock.currentTimeMillis);
+      if (remaining > 0) yield* Effect.sleep(remaining);
+      yield* session.lock.withPermits(1)(
+        Effect.gen(function* () {
+          if (sessions.has(id) && session.expiresAt <= (yield* Clock.currentTimeMillis)) {
+            yield* closeSession(id, session);
+          }
+        }),
+      );
+    }
+  }).pipe(Effect.forkDetach);
+});
+
+const receiveChunk = Effect.fn("AttachmentUpload.receiveChunk")(function* (
+  body: HttpServerRequest.HttpServerRequest["stream"],
+  partPath: string,
+  offset: number,
+  expected: number,
+  replay: boolean,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  // Discard bytes from an interrupted attempt before appending at the committed offset.
+  if (!replay && offset > 0) {
+    const size = Number((yield* fs.stat(partPath)).size);
+    if (size < offset) return null;
+    if (size > offset) yield* fs.truncate(partPath, offset);
+  }
+  let received = 0;
+  const hash = NodeCrypto.createHash("sha256");
+  const bytes = body.pipe(
+    Stream.takeWhile((block) => {
+      received += block.byteLength;
+      if (received > expected) return false;
+      hash.update(block);
+      return true;
+    }),
+  );
+  if (replay) yield* Stream.runDrain(bytes);
+  else yield* Stream.run(bytes, fs.sink(partPath, { flag: offset === 0 ? "w" : "a" }));
+  return received === expected ? hash.digest("hex") : null;
+});
+
+export const storeAttachmentChunk = Effect.fn("AttachmentUpload.storeChunk")(function* (
+  claims: AttachmentUploadClaims,
+  offset: number,
+  body: HttpServerRequest.HttpServerRequest["stream"],
+) {
+  const id = claims.attachmentId;
+  const session = sessions.get(id);
+  const missing = { ok: false, status: 404, detail: "Upload expired." } as const;
+  if (!session || !claims.chunked || claims.type !== "file") return missing;
+  if (
+    !Number.isSafeInteger(claims.sizeBytes) ||
+    claims.sizeBytes < 1 ||
+    claims.sizeBytes > PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES
+  ) {
+    return { ok: false, status: 413, detail: "Invalid upload size." };
+  }
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const directory = config.attachmentsDir;
+  const finalPath = resolveAttachmentRelativePath({
+    attachmentsDir: directory,
+    relativePath: id + attachmentFileExtension(claims.name),
+  });
+  if (!finalPath) return missing;
+  const partPath = finalPath + ".part";
+  return yield* session.lock
+    .withPermits(1)(
+      Effect.gen(function* () {
+        if (!sessions.has(id) || session.expiresAt <= (yield* Clock.currentTimeMillis)) {
+          return missing;
+        }
+        const replay = session.previous?.offset === offset;
+        if ((!replay && offset !== session.offset) || offset >= claims.sizeBytes) {
+          return { ok: false, status: 409, detail: "Unexpected chunk offset." };
+        }
+        const expected = Math.min(ATTACHMENT_UPLOAD_CHUNK_BYTES, claims.sizeBytes - offset);
+        if (!session.reserved) {
+          yield* fs.makeDirectory(directory, { recursive: true });
+          if (
+            claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES &&
+            !(yield* reserveLargeUploadSpace(directory, claims.sizeBytes).pipe(
+              Scope.provide(session.scope),
+            ))
+          ) {
+            return { ok: false, status: 507, detail: "Not enough disk space for this file." };
+          }
+          yield* Scope.addFinalizer(
+            session.scope,
+            fs.remove(partPath, { force: true }).pipe(Effect.ignore),
+          );
+          session.reserved = true;
+        }
+        const digest = yield* receiveChunk(body, partPath, offset, expected, replay);
+        if (digest === null) {
+          return { ok: false, status: 400, detail: "Incorrect chunk size." };
+        }
+        if (replay && digest !== session.previous?.digest) {
+          return { ok: false, status: 409, detail: "Chunk already uploaded." };
+        }
+        const end = offset + expected;
+        // Record the last chunk before publication. A retry must never truncate a published hard link.
+        session.previous = { offset, digest };
+        session.offset = end;
+        if (!session.published && end === claims.sizeBytes) {
+          if (Number((yield* fs.stat(partPath)).size) !== end) {
+            return { ok: false, status: 400, detail: "Incorrect upload size." };
+          }
+          const result = yield* publishUpload(partPath, finalPath, end);
+          if (!result.ok) return result;
+          session.published = true;
+          yield* Scope.close(session.scope, Exit.void);
+        }
+        session.expiresAt = (yield* Clock.currentTimeMillis) + ATTACHMENT_UPLOAD_URL_TTL_MS;
+        return { ok: true } as const;
+      }),
+    )
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logError("Failed to store attachment chunk.", { id, cause }).pipe(
+          Effect.as({ ok: false, status: 500, detail: "Failed to persist upload." } as const),
+        ),
+      ),
+    );
+});
 
 export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(function* (
   claims: AttachmentUploadClaims,
@@ -267,53 +496,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         detail: `Body was ${receivedBytes} bytes, expected ${claims.sizeBytes}.`,
       } satisfies StoreAttachmentUploadResult;
     }
-    // Publishing without replacement keeps an upload and its cached text immutable.
-    const published = yield* fileSystem.link(partPath, finalPath).pipe(
-      Effect.as(true),
-      Effect.catch((error) => {
-        if (error.reason._tag === "AlreadyExists") return Effect.succeed(false);
-        return Effect.tryPromise({
-          try: () => NodeFSP.copyFile(partPath, finalPath, NodeFSP.constants.COPYFILE_EXCL),
-          catch: (cause) =>
-            PlatformError.systemError({
-              _tag:
-                cause instanceof Error && "code" in cause && cause.code === "EEXIST"
-                  ? "AlreadyExists"
-                  : "Unknown",
-              module: "FileSystem",
-              method: "copyFile",
-              pathOrDescriptor: finalPath,
-              cause,
-            }),
-        }).pipe(
-          Effect.as(true),
-          Effect.catchIf(
-            (error) => error.reason._tag === "AlreadyExists",
-            () => Effect.succeed(false),
-          ),
-        );
-      }),
-    );
-    if (!published) {
-      if (Number((yield* fileSystem.stat(finalPath)).size) !== receivedBytes) {
-        return { ok: false, status: 409, detail: "Attachment already uploaded." };
-      }
-      const hashes = yield* Effect.forEach([partPath, finalPath], (file) =>
-        fileSystem.stream(file).pipe(
-          Stream.runFold(
-            () => NodeCrypto.createHash("sha256"),
-            (hash, chunk) => hash.update(chunk),
-          ),
-          Effect.map((hash) => hash.digest("hex")),
-        ),
-      );
-      if (hashes[0] !== hashes[1]) {
-        return { ok: false, status: 409, detail: "Attachment already uploaded." };
-      }
-    }
-    const documents = yield* DocumentText.DocumentText;
-    yield* documents.ensure(finalPath);
-    return { ok: true } satisfies StoreAttachmentUploadResult;
+    return yield* publishUpload(partPath, finalPath, receivedBytes);
   }).pipe(
     Effect.scoped,
     Effect.catch((cause) =>
@@ -342,6 +525,8 @@ export const deletePendingAttachment = Effect.fn("AttachmentUpload.deletePending
   }
 
   const config = yield* ServerConfig.ServerConfig;
+  const session = sessions.get(attachmentId);
+  if (session) yield* session.lock.withPermits(1)(closeSession(attachmentId, session));
   const attachmentPath = resolveAttachmentPathById({
     attachmentsDir: config.attachmentsDir,
     attachmentId,

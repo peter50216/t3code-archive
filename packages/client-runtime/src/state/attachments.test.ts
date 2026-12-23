@@ -10,7 +10,11 @@ import * as Fiber from "effect/Fiber";
 import { AtomRegistry } from "effect/reactivity";
 
 import type { AtomCommand } from "./runtime.ts";
-import { previewFileMimeType, runAttachmentUploadCycle } from "./attachments.ts";
+import {
+  directFileAttachmentUploadBytes,
+  previewFileMimeType,
+  runAttachmentUploadCycle,
+} from "./attachments.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 const registry = {} as AtomRegistry.AtomRegistry;
@@ -124,4 +128,19 @@ describe("previewFileMimeType", () => {
       previewFileMimeType({ kind: "video", reportedType: "application/octet-stream", head: png }),
     ).toBe("application/octet-stream");
   });
+});
+
+it("uses the chunked limit on any route and preserves legacy single-request limits", () => {
+  const max = 2 ** 31;
+  const legacy = 50 * 1024 * 1024;
+  const chunked = { maxChunkBytes: 16 * 1024 * 1024, maxUploadBytes: max };
+  expect(directFileAttachmentUploadBytes(max, false)).toBe(legacy);
+  expect(directFileAttachmentUploadBytes(max, true)).toBe(max);
+  expect(directFileAttachmentUploadBytes(legacy, false, chunked)).toBe(max);
+  expect(directFileAttachmentUploadBytes(max, true, { ...chunked, maxUploadBytes: 1234 })).toBe(
+    1234,
+  );
+  expect(
+    directFileAttachmentUploadBytes(legacy, false, { ...chunked, maxUploadBytes: max + 1 }),
+  ).toBe(max);
 });

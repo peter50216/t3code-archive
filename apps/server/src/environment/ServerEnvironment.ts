@@ -1,4 +1,6 @@
 import {
+  ATTACHMENT_UPLOAD_CHUNK_BYTES,
+  PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -232,7 +234,13 @@ export const make = Effect.gen(function* () {
       accessTokenRenewal: true,
       sessionKeyPairing: true,
       questionAttachments: true,
-      fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
+      fileAttachments: {
+        maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+        chunked: {
+          maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
+          maxChunkBytes: ATTACHMENT_UPLOAD_CHUNK_BYTES,
+        },
+      },
       pullRequests: true,
       pullRequestChecks: true,
       issues: true,
