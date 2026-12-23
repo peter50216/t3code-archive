@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  CHIEF_OF_STAFF_PROJECT_ID,
   CommandId,
   EnvironmentId,
   EventId,
@@ -18,6 +19,7 @@ import {
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -30,6 +32,7 @@ import {
   OrchestratorV2,
   OrchestratorRuntimeModeAboveCeilingError,
 } from "../../../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
@@ -1248,6 +1251,46 @@ it.effect("concurrent requests create one empty project chat and replace it afte
       const replacement = yield* ensure;
       expect(replacement.created).toBe(true);
       expect(replacement.threadId).not.toBe(first.threadId);
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        threadId: replacement.threadId,
+        commandId: CommandId.make("set-focus"),
+        projectChat: { focus: "Prepare the release" },
+      });
+      const chief = { projectId: CHIEF_OF_STAFF_PROJECT_ID };
+      const ensureChief = () => call("t3_project_chat_ensure", chief);
+      const chats = yield* Effect.all([ensureChief(), ensureChief()], { concurrency: "unbounded" });
+      const resultsChief = chats.map((chat) => chat.at(-1)!.result);
+      expect(resultsChief).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ ...chief, created: true }),
+          expect.objectContaining({ ...chief, created: false }),
+        ]),
+      );
+      const created = resultsChief.find((result) => "created" in result && result.created);
+      if (!created || !("threadId" in created)) return yield* Effect.die("Missing Chief chat");
+      const { thread } = yield* orchestrator.getThreadProjection(created.threadId);
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+        Effect.provideContext(built),
+      );
+      yield* folders.ensureScratchProject;
+      const scratch = Option.getOrThrow(yield* folders.scratchRoot);
+      const store = yield* ProjectionStore.ProjectionStoreV2.pipe(Effect.provideContext(built));
+      const records = yield* store.projectChatRecords(thread, { ordinal: 1 }, null, [
+        scratch,
+        scratch,
+      ]);
+      expect(records.projects).toEqual([
+        {
+          projectId,
+          name: "client-target",
+          workspaceRoot: "/projects/client-target",
+          projectChatThreadId: replacement.threadId,
+          projectFocus: "Prepare the release",
+          activeWork: 0,
+          pendingQuestions: 0,
+        },
+      ]);
       const missing = yield* call("t3_project_chat_ensure", {
         projectId: ProjectId.make("missing"),
       });

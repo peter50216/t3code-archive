@@ -1,4 +1,5 @@
 import {
+  CHIEF_OF_STAFF_PROJECT_ID,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -141,6 +142,7 @@ describe("buildProjectGroups", () => {
           repositoryIdentity: null,
           updatedAt: "2026-07-02T00:00:00.000Z",
         }),
+        makeProject(CHIEF_OF_STAFF_PROJECT_ID, "/chief", { repositoryIdentity: null }),
         makeProject("ordinary", "/ordinary", { title: "No project" }),
         makeProject("reserved-collision", "/other", {
           title: "No project",

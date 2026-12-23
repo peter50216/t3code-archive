@@ -1,4 +1,5 @@
 import {
+  CHIEF_OF_STAFF_PROJECT_ID,
   CommandId,
   GitCommandError,
   type GitManagerServiceError,
@@ -116,6 +117,7 @@ export class ManagedProjectFolders extends Context.Service<
     readonly scratchRoot: Effect.Effect<Option.Option<string>>;
     /** Like scratchRoot, but waits out failed Git checks until Git answers. */
     readonly settledScratchRoot: Effect.Effect<Option.Option<string>>;
+    readonly ensureChiefProject: Effect.Effect<void, NamedProjectError>;
     readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     readonly folderForThread: (input: {
@@ -324,6 +326,34 @@ const make = Effect.gen(function* () {
     fileSystem
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError((cause) => new ScratchFolderError({ folder, cause })));
+
+  const ensureChiefProject = Effect.gen(function* () {
+    const workspaceRoot = ProjectService.chiefFolderRoot(config.baseDir, path);
+    const folderError = (cause: unknown) =>
+      new NamedProjectFolderError({ folder: workspaceRoot, cause });
+    yield* fileSystem
+      .makeDirectory(workspaceRoot, { recursive: true })
+      .pipe(Effect.mapError(folderError));
+    const stat = yield* fileSystem.lstat(workspaceRoot).pipe(Effect.mapError(folderError));
+    if (stat.type !== "Directory") return yield* folderError("Expected a dedicated directory.");
+    const repository = yield* gitWorkflow.repositoryRoot(workspaceRoot).pipe(
+      Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
+      Effect.mapError(folderError),
+    );
+    if (repository !== null)
+      return yield* folderError("The Chief of Staff folder is inside a repository.");
+    const { project } = yield* projects
+      .bootstrap({
+        [ProjectService.managedChief]: true,
+        projectId: CHIEF_OF_STAFF_PROJECT_ID,
+        commandId: CommandId.make("server:chief-of-staff:bootstrap"),
+        title: "Chief of Staff",
+        workspaceRoot,
+      })
+      .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })));
+    if (project.id !== CHIEF_OF_STAFF_PROJECT_ID)
+      return yield* folderError("Another project owns the Chief of Staff folder.");
+  });
 
   const ensureScratchProject: ManagedProjectFolders["Service"]["ensureScratchProject"] = Effect.gen(
     function* () {
@@ -538,6 +568,7 @@ const make = Effect.gen(function* () {
   return ManagedProjectFolders.of({
     scratchRoot,
     settledScratchRoot,
+    ensureChiefProject,
     ensureScratchProject,
     isScratchProject,
     folderForThread,

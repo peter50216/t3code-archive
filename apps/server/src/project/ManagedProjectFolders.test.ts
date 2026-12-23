@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  CHIEF_OF_STAFF_PROJECT_ID,
   CommandId,
   ProjectId,
   ThreadId,
@@ -117,6 +118,53 @@ const requireRoot = Effect.gen(function* () {
   const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
   return Option.getOrThrow(yield* scratch.scratchRoot);
 });
+
+it.effect("keeps the Chief separate from scratch and protects its project before deletion", () =>
+  withScratch(({ baseDir }) =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projects = yield* ProjectService.ProjectService;
+      const projectId = CHIEF_OF_STAFF_PROJECT_ID;
+      const commandId = CommandId.make("ordinary");
+      const workspaceRoot = (yield* Path.Path).join(baseDir, "chief-of-staff");
+      const input = { commandId, projectId };
+      assert.equal(
+        (yield* Effect.flip(projects.create({ ...input, workspaceRoot, title: "Other" })))._tag,
+        "ProjectInvalidError",
+      );
+      const other = {
+        commandId,
+        projectId: ProjectId.make("other"),
+        workspaceRoot,
+        title: "Other",
+        createWorkspaceRootIfMissing: true,
+      };
+      assert.equal((yield* Effect.flip(projects.create(other)))._tag, "ProjectInvalidError");
+      const scratch = yield* folders.ensureScratchProject;
+      yield* folders.ensureChiefProject;
+      yield* folders.ensureChiefProject;
+      assert.notEqual(scratch.projectId, projectId);
+      for (const patch of [
+        { title: "Other" },
+        { workspaceRoot: baseDir },
+        { trackedFolders: [] },
+        { archived: true },
+      ]) {
+        assert.equal(
+          (yield* Effect.flip(projects.update({ ...input, ...patch })))._tag,
+          "ProjectInvalidError",
+        );
+      }
+      assert.equal(
+        (yield* Effect.flip(projects.delete({ ...input, force: true })))._tag,
+        "ProjectInvalidError",
+      );
+      const chief = Option.getOrThrow(yield* projects.getById(projectId));
+      assert.equal(chief.workspaceRoot, workspaceRoot);
+      assert.deepEqual(chief.trackedFolders, []);
+    }),
+  ),
+);
 
 it.effect("offers a Scratch folder when Git is not installed", () =>
   withScratch(

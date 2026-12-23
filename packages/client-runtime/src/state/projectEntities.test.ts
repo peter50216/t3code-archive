@@ -1,4 +1,9 @@
-import { EnvironmentId, ProjectId, type ServerConfig } from "@t3tools/contracts";
+import {
+  CHIEF_OF_STAFF_PROJECT_ID,
+  EnvironmentId,
+  ProjectId,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
@@ -15,6 +20,7 @@ function makeHarness(withConfig = true) {
     Atom.make({
       ...v2ShellSnapshot,
       projects: [
+        { ...v2Project, id: CHIEF_OF_STAFF_PROJECT_ID },
         { ...v2Project, title: "No project" },
         {
           ...v2Project,
@@ -59,6 +65,10 @@ describe("project scratch identity", () => {
     const { registry, projects, configAtom, snapshotAtom } = makeHarness();
     try {
       const initial = registry.get(projects.projectsAtom);
+      expect(initial.some((project) => project.id === CHIEF_OF_STAFF_PROJECT_ID)).toBe(false);
+      expect(registry.get(projects.chiefOfStaffProjectAtom(environmentId))?.id).toBe(
+        CHIEF_OF_STAFF_PROJECT_ID,
+      );
       const source = registry.get(snapshotAtom(environmentId));
       registry.set(configAtom(environmentId), {
         scratchWorkspaceRoot: `${v2Project.workspaceRoot}/`,

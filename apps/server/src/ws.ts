@@ -1,4 +1,5 @@
 import {
+  CHIEF_OF_STAFF_PROJECT_ID,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -4608,6 +4609,23 @@ const layerWsRpc = (
                   Effect.ignoreCause({ log: true }),
                 ),
             }),
+          [WS_METHODS.projectsEnsureChiefOfStaffChat]: Effect.fn("Projects.ensureChiefOfStaffChat")(
+            function* () {
+              const projectId = CHIEF_OF_STAFF_PROJECT_ID;
+              const result = yield* orchestrationEngine.ensureProjectChat({
+                projectId,
+                commandId: yield* serverCommandId("chief-of-staff"),
+                runtimeMode: "full-access",
+                interactionMode: "default",
+              });
+              return { projectId, ...result };
+            },
+            Effect.provideService(ManagedProjectFolders.ManagedProjectFolders, managedFolders),
+            Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+            Effect.mapError(
+              (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
+            ),
+          ),
           [WS_METHODS.projectsEnsureScratch]: () =>
             managedFolders.ensureScratchProject.pipe(
               Effect.mapError(

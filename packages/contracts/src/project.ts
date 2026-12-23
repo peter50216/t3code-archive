@@ -20,6 +20,16 @@ import {
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
 
+// Each environment owns one Chief. The project ID survives event replay and shell compaction.
+export const CHIEF_OF_STAFF_PROJECT_ID = ProjectId.make("t3:chief-of-staff");
+
+export const ProjectEnsureChiefOfStaffChatResult = Schema.Struct({
+  projectId: ProjectId,
+  threadId: ThreadId,
+  created: Schema.Boolean,
+});
+export type ProjectEnsureChiefOfStaffChatResult = typeof ProjectEnsureChiefOfStaffChatResult.Type;
+
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
 export const PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH = 256;

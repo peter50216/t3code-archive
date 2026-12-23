@@ -1,3 +1,4 @@
+import { CHIEF_OF_STAFF_PROJECT_ID } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationProjectShell,
@@ -26,16 +27,37 @@ export function createEnvironmentProjectAtoms(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<Pick<ServerConfig, "scratchWorkspaceRoot"> | null>;
 }) {
-  const environmentProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
+  const allProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get): ReadonlyArray<OrchestrationProjectShell> =>
         get(input.snapshotAtom(environmentId))?.projects ?? EMPTY_PROJECTS,
     ).pipe(Atom.withLabel(`environment-projects:${environmentId}`)),
   );
 
+  const environmentProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const projects = get(allProjectsAtom(environmentId));
+      return projects.some((project) => project.id === CHIEF_OF_STAFF_PROJECT_ID)
+        ? projects.filter((project) => project.id !== CHIEF_OF_STAFF_PROJECT_ID)
+        : projects;
+    }),
+  );
+
+  const chiefOfStaffThreadIdAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(input.snapshotAtom(environmentId))?.threads.find(
+          (thread) =>
+            thread.projectId === CHIEF_OF_STAFF_PROJECT_ID &&
+            thread.projectChat &&
+            thread.archivedAt == null,
+        )?.id ?? null,
+    ),
+  );
+
   const environmentProjectIndexAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyMap<ProjectId, OrchestrationProjectShell> => {
-      const projects = get(environmentProjectsAtom(environmentId));
+      const projects = get(allProjectsAtom(environmentId));
       if (projects.length === 0) {
         return EMPTY_PROJECT_INDEX;
       }
@@ -127,6 +149,9 @@ export function createEnvironmentProjectAtoms(input: {
   }).pipe(Atom.withLabel("environment-project-configs-ready"));
 
   return {
+    chiefOfStaffThreadIdAtom,
+    chiefOfStaffProjectAtom: (environmentId: EnvironmentId) =>
+      projectAtomFamily(projectKey({ environmentId, projectId: CHIEF_OF_STAFF_PROJECT_ID })),
     environmentProjectsAtom,
     environmentProjectIndexAtom,
     environmentProjectRefsAtom,

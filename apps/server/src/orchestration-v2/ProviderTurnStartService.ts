@@ -1,3 +1,5 @@
+import { CHIEF_OF_STAFF_PROJECT_ID } from "@t3tools/contracts";
+import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import { projectChatNote } from "./projectChat.ts";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import {
@@ -524,6 +526,7 @@ export const layer: Layer.Layer<
     const fileSystem = yield* FileSystem.FileSystem;
     const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
     const path = yield* Path.Path;
+    const scratchRoot = scratchFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path);
     const projects = yield* ProjectStore.ProjectStoreV2;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     // Optional so the orchestration core keeps running without the provider registry in tests.
@@ -2126,6 +2129,14 @@ export const layer: Layer.Layer<
                 run.freshContext || previous == null
                   ? null
                   : DateTime.formatIso(previous.requestedAt),
+                projection.thread.projectId === CHIEF_OF_STAFF_PROJECT_ID
+                  ? [
+                      scratchRoot,
+                      yield* fileSystem
+                        .realPath(scratchRoot)
+                        .pipe(Effect.orElseSucceed(() => scratchRoot)),
+                    ]
+                  : undefined,
               ),
               yield* DateTime.now,
               yield* serverSettings.getSettings.pipe(

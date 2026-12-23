@@ -1477,6 +1477,7 @@ it.effect.each([false, true])(
             yield* orchestrator.dispatch({
               type: "delegated_task.request",
               commandId: CommandId.make(`delegate:project-chat:${name}`),
+              ...(name === "venues" ? { targetProjectId: ProjectId.make("project:venues") } : {}),
               ...(immediate ? { wakeImmediately: true as const } : {}),
               parentThreadId,
               parentRunId: parentRun.id,
@@ -1632,6 +1633,7 @@ it.effect.each([false, true])(
         assert.include(input, "Find a venue");
         assert.include(input, "Venue shortlist");
         assert.include(input, "Room B on Saturday");
+        assert.include(input, '"projectId":"project:venues"');
         assert.notInclude(input, "End of report.");
         assert.include(input, "Bring the projector.");
         assert.include(input, '"old":true');

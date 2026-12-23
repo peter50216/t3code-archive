@@ -990,8 +990,9 @@ export interface ProjectionStoreV2Shape {
   readonly countThreads: () => Effect.Effect<number, ProjectionStoreV2Error>;
   readonly projectChatRecords: (
     thread: OrchestrationV2AppThread,
-    run: OrchestrationV2Run,
+    run: Pick<OrchestrationV2Run, "ordinal" | "projectChatHandoff">,
     since: string | null,
+    scratchRoots?: readonly [string, string],
   ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
   readonly findProjectChat: (
     projectId: ProjectId,
@@ -14145,7 +14146,30 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const projectChatRecords: ProjectionStoreV2Shape["projectChatRecords"] = Effect.fn(
       "ProjectionStore.projectChatRecords",
     )(
-      function* (thread, run, since) {
+      function* (thread, run, since, scratchRoots) {
+        const projects =
+          scratchRoots === undefined
+            ? undefined
+            : yield* sql<NonNullable<ProjectChatRecords["projects"]>[number]>`
+            SELECT p.project_id AS "projectId", substr(p.title, 1, 96) AS name,
+              substr(p.workspace_root, 1, 240) AS "workspaceRoot",
+              max(CASE WHEN ${activeListedShellSql} AND json_type(t.payload_json, '$.projectChat') = 'object'
+                THEN t.thread_id END) AS "projectChatThreadId",
+              max(CASE WHEN ${activeListedShellSql}
+                THEN substr(json_extract(t.payload_json, '$.projectChat.focus'), 1, 160) END) AS "projectFocus",
+              sum(EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
+                WHERE r.thread_id = t.thread_id AND r.status IN ('preparing','starting','running','waiting'))) AS "activeWork",
+              sum((SELECT count(*) FROM orchestration_v2_projection_runtime_requests q
+                WHERE q.thread_id = t.thread_id AND q.kind = 'user_input' AND q.status = 'pending')) AS "pendingQuestions"
+            FROM projection_projects p
+            LEFT JOIN orchestration_v2_projection_threads t ON t.project_id = p.project_id
+              AND t.archived_at IS NULL AND t.deleted_at IS NULL
+            WHERE p.deleted_at IS NULL AND p.archived_at IS NULL AND p.project_id != ${thread.projectId}
+              AND p.workspace_root NOT IN (${scratchRoots[0]}, ${scratchRoots[1]})
+            GROUP BY p.project_id
+            ORDER BY "pendingQuestions" DESC, "activeWork" DESC, max(t.updated_at) DESC, p.project_id
+            LIMIT 32
+          `;
         const pins = thread.projectChat?.pinnedThreadIds ?? [];
         const pinList = encodeIdList(pins);
         const exchanges =
@@ -14179,7 +14203,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               WHERE r.thread_id = task.thread_id AND r.run_id = task.run_id AND r.status = 'rolled_back'
             )
         )
-        SELECT recent.child_thread_id AS child, recent.status, recent.completed_at AS "completedAt",
+        SELECT recent.child_thread_id AS child, nullif(t.project_id, ${thread.projectId}) AS "projectId", recent.status, recent.completed_at AS "completedAt",
           json_extract(t.payload_json, '$.settledAt') IS NOT NULL AS settled,
           substr(coalesce(json_extract(s.payload_json, '$.title'), t.title, json_extract(s.payload_json, '$.prompt')), 1, 96) AS title,
           CASE WHEN ${since} IS NULL OR coalesce(recent.completed_at, recent.updated_at) >= ${since}
@@ -14187,7 +14211,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM recent JOIN orchestration_v2_projection_subagents s USING (subagent_id)
         LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = recent.child_thread_id
         WHERE position = 1 AND (recent.child_thread_id IS NULL OR
-          (t.project_id = ${thread.projectId} AND t.deleted_at IS NULL AND t.archived_at IS NULL))
+          (t.thread_id IS NOT NULL AND t.deleted_at IS NULL AND t.archived_at IS NULL))
         ORDER BY recent.child_thread_id IN (SELECT value FROM json_each(${pinList})) DESC,
           recent.updated_at DESC LIMIT 8
       `;
@@ -14211,7 +14235,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE project_id = ${thread.projectId} AND enabled = 1
             AND json_extract(schedule_json, '$.type') IN ('interval', 'fixed_time')
         `;
-        return { exchanges, tasks, references, checks: recurring?.count ?? 0 };
+        return {
+          ...(projects === undefined ? {} : { projects }),
+          exchanges,
+          tasks,
+          references,
+          checks: recurring?.count ?? 0,
+        };
       },
       (effect, thread) =>
         effect.pipe(

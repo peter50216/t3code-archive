@@ -238,6 +238,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    ensureChiefOfStaffChat: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:ensure-chief-of-staff-chat",
+      tag: WS_METHODS.projectsEnsureChiefOfStaffChat,
+      scheduler: projectScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     createNew: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:create-new",
       tag: WS_METHODS.projectsCreateNew,

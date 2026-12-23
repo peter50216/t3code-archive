@@ -1,6 +1,7 @@
 import { applyProjectMemoryMutation } from "@t3tools/shared/projectSettings";
 import { ProjectMemory, ProjectModelRole } from "@t3tools/contracts";
 import {
+  CHIEF_OF_STAFF_PROJECT_ID,
   CommandId,
   isListedThreadLineage,
   type OrchestrationProjectShell,
@@ -43,6 +44,7 @@ import {
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
@@ -60,7 +62,18 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
 const isProjectMemory = Schema.is(ProjectMemory);
 
+export const chiefFolderRoot = (baseDir: string, path: Path.Path) =>
+  path.resolve(baseDir, "chief-of-staff");
+export const managedChief = Symbol("managedChief");
+
+const chiefProtected = () =>
+  new ProjectInvalidError({
+    projectId: CHIEF_OF_STAFF_PROJECT_ID,
+    detail: "The server manages the Chief of Staff project.",
+  });
+
 export interface ProjectCreateInput extends ProjectCreatePayload {
+  readonly [managedChief]?: true;
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
 }
@@ -224,6 +237,9 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const chiefRoot = normalizeProjectPathForComparison(
+    chiefFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path),
+  );
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -264,6 +280,7 @@ export const make = Effect.gen(function* () {
   const syncFolders = Effect.fn("ProjectService.syncFolders")(function* (
     row: ProjectStore.ProjectRow,
   ) {
+    if (row.projectId === CHIEF_OF_STAFF_PROJECT_ID) return;
     const now = yield* Clock.currentTimeMillis;
     // A pending filesystem read can outlive the refresh interval and still hold a libuv worker.
     if ((folderSyncDue.get(row.projectId) ?? 0) > now || scanningRoots.has(row.workspaceRoot))
@@ -338,10 +355,15 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-  const rejectWorktreeContainer = Effect.fn("ProjectService.rejectWorktreeContainer")(function* (
+  const rejectReservedWorkspace = Effect.fn("ProjectService.rejectReservedWorkspace")(function* (
     projectId: ProjectId,
     workspaceRoot: string,
   ) {
+    if (
+      projectId !== CHIEF_OF_STAFF_PROJECT_ID &&
+      normalizeProjectPathForComparison(workspaceRoot) === chiefRoot
+    )
+      return yield* chiefProtected();
     if (!(yield* isWorktreeContainer(workspaceRoot))) return;
     return yield* new ProjectInvalidError({
       projectId,
@@ -361,6 +383,7 @@ export const make = Effect.gen(function* () {
     folders: ReadonlyArray<ProjectTrackedFolder>,
     known: ReadonlyArray<ProjectTrackedFolder> = [],
   ) {
+    if (projectId === CHIEF_OF_STAFF_PROJECT_ID) return [];
     const invalid = (detail: string) => Effect.fail(new ProjectInvalidError({ projectId, detail }));
     const realPath = (target: string) =>
       fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
@@ -681,13 +704,15 @@ export const make = Effect.gen(function* () {
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
+      if (input.projectId === CHIEF_OF_STAFF_PROJECT_ID && !input[managedChief])
+        return yield* chiefProtected();
       yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
       const workspaceRoot = yield* normalizeWorkspaceRoot({
         projectId: input.projectId,
         workspaceRoot: input.workspaceRoot,
         createIfMissing: input.createWorkspaceRootIfMissing ?? false,
       });
-      yield* rejectWorktreeContainer(input.projectId, workspaceRoot);
+      yield* rejectReservedWorkspace(input.projectId, workspaceRoot);
       const trackedFolders = yield* normalizeTrackedFolders(
         input.projectId,
         workspaceRoot,
@@ -724,6 +749,16 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(existing)) {
         return yield* new ProjectNotFoundError({ projectId: input.projectId });
       }
+      if (
+        input.projectId === CHIEF_OF_STAFF_PROJECT_ID &&
+        (input.title !== undefined ||
+          input.workspaceRoot !== undefined ||
+          input.archived !== undefined ||
+          input.trackedFolders !== undefined ||
+          input.trackFolders !== undefined ||
+          input.untrackFolders !== undefined)
+      )
+        return yield* chiefProtected();
       const previousRoot = existing.value.workspaceRoot;
       if (input.workspaceRoot !== undefined && input.workspaceRoot !== previousRoot) {
         yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
@@ -736,7 +771,7 @@ export const make = Effect.gen(function* () {
               workspaceRoot: input.workspaceRoot,
             });
       if (workspaceRoot !== previousRoot) {
-        yield* rejectWorktreeContainer(input.projectId, workspaceRoot);
+        yield* rejectReservedWorkspace(input.projectId, workspaceRoot);
       }
       const command = {
         type: "project.meta.update",
@@ -995,6 +1030,7 @@ export const make = Effect.gen(function* () {
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
       const { projectId } = input;
+      if (projectId === CHIEF_OF_STAFF_PROJECT_ID) return yield* chiefProtected();
       // Read deleted rows so retries replay receipts and other command ids fail as not found.
       const existing = yield* readRow(projectId, { includeDeleted: true });
       if (Option.isNone(existing)) {
@@ -1065,7 +1101,9 @@ export const make = Effect.gen(function* () {
 
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
     function* ({ cursor, limit }) {
-      const rows = (yield* listRows).filter((project) => project.deletedAt === null);
+      const rows = (yield* listRows).filter(
+        (project) => project.deletedAt === null && project.projectId !== CHIEF_OF_STAFF_PROJECT_ID,
+      );
       const projects = yield* Effect.forEach(
         rows.slice(cursor, cursor + limit),
         (row) =>
