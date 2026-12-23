@@ -14,9 +14,7 @@ export function CollapsibleSectionHeader({
   tone = "muted",
   variant = "default",
   count,
-  accessory = count === undefined ? undefined : (
-    <span className="font-normal tabular-nums">{count}</span>
-  ),
+  accessory,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
   expanded: boolean;
@@ -25,6 +23,12 @@ export function CollapsibleSectionHeader({
   count?: number;
   accessory?: ReactNode;
 }) {
+  const trailing =
+    accessory === undefined && count !== undefined ? (
+      <span className="font-normal tabular-nums">{count}</span>
+    ) : (
+      accessory
+    );
   return (
     <button
       {...buttonProps}
@@ -40,9 +44,9 @@ export function CollapsibleSectionHeader({
       <span
         aria-hidden
         // A header with a trailing count drops its rule so it doesn't read as a leader.
-        className={cn("h-px min-w-2 flex-1", tones[tone].line, accessory && "invisible")}
+        className={cn("h-px min-w-2 flex-1", tones[tone].line, trailing && "invisible")}
       />
-      {accessory}
+      {trailing}
       <ChevronDownIcon
         aria-hidden
         className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
