@@ -1,8 +1,9 @@
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { DEFAULT_QUICK_ANSWER_DELAY } from "../../hooks/useQuickAnswerDelay";
 import { textDirection } from "~/textDirection";
 import ChatMarkdown from "../ChatMarkdown";
 import { QuestionImages } from "../chat/PendingUserInputCard";
@@ -14,6 +15,8 @@ export function QuickQuestion({
   question,
   selected,
   disabled,
+  seconds,
+  onExpand,
   onToggle,
   onDismiss,
   cwd,
@@ -23,7 +26,9 @@ export function QuickQuestion({
   question: ThreadUserInputQuestion;
   selected: readonly string[];
   disabled: boolean;
-  onToggle: (id: string, value: string) => void;
+  seconds: number | undefined;
+  onExpand: (() => void) | undefined;
+  onToggle: (id: string, value: string, collapsed: boolean) => void;
   onDismiss: () => void;
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
@@ -49,7 +54,10 @@ export function QuickQuestion({
           size="xs"
           variant="ghost"
           aria-expanded={details}
-          onClick={() => setDetails(!details)}
+          onClick={() => {
+            if (!details) onExpand?.();
+            setDetails(!details);
+          }}
         >
           {details ? gt`Hide details` : gt`Details`}
         </Button>
@@ -94,19 +102,29 @@ export function QuickQuestion({
                     type="button"
                     aria-pressed={checked}
                     disabled={disabled}
-                    onClick={() => onToggle(question.id, value)}
+                    onClick={() => onToggle(question.id, value, !details)}
                     className="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-start text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 aria-pressed:border-primary aria-pressed:bg-primary/10 sm:min-h-7 sm:text-xs"
                   >
                     {question.multiSelect ? (
                       <CheckboxMark checked={checked} variant="contrast" />
-                    ) : checked ? (
-                      <CheckIcon className="size-3.5 shrink-0" />
-                    ) : null}
+                    ) : checked && seconds ? (
+                      <Undo2Icon className="size-3.5 shrink-0" />
+                    ) : (
+                      <CheckIcon className={`size-3.5 shrink-0 ${checked ? "" : "invisible"}`} />
+                    )}
                     <bdi className="min-w-0 wrap-anywhere">{option.label}</bdi>
+                    {!question.multiSelect && (
+                      <span
+                        className={`shrink-0 tabular-nums ${checked && seconds ? "" : "invisible"}`}
+                      >
+                        <span className="sr-only">{gt`Undo`}</span>
+                        {gt`${{ seconds: seconds ?? DEFAULT_QUICK_ANSWER_DELAY }}s`}
+                      </span>
+                    )}
                   </button>
                 }
               />
-              <TooltipPopup>{option.description}</TooltipPopup>
+              <TooltipPopup>{checked && seconds ? gt`Undo` : option.description}</TooltipPopup>
             </Tooltip>
           );
         })}

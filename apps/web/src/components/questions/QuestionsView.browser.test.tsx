@@ -8,12 +8,13 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render, type Screen } from "../../../test/render";
+import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { ThreadQuestionDock } from "./ThreadQuestionDock";
 import { questionCardPrompt, type QuestionSource } from "./questions.logic";
 import { QuestionsView } from "./QuestionsView";
@@ -46,13 +47,18 @@ vi.mock(import("../../state/use-orchestration-command"), async (original) => ({
   ...(await original()),
   useOrchestrationCommand: recordCommand as never,
 }));
+const liveQuestions = Atom.make<QuestionSource["result"]>(AsyncResult.initial());
 const providers = Atom.make([
   { instanceId: "claude", driver: "claude", displayName: "Claude" },
 ] as never);
-vi.mock(import("../../state/server"), async (original) => ({
-  ...(await original()),
-  providersIgnoringCheckedAtAtom: (() => providers) as never,
-}));
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: { ...actual.serverEnvironment, questionsLive: () => liveQuestions as never },
+    providersIgnoringCheckedAtAtom: (() => providers) as never,
+  };
+});
 // The chat's renderer loads its highlighter; the question text only has to reach the page.
 vi.mock("../ChatMarkdown", () => ({
   default: ({ text, cwd }: { readonly text: string; readonly cwd: string | undefined }) => (
@@ -221,6 +227,125 @@ describe("QuestionsView", () => {
     await screen.rerender(<QuestionsView sources={source} />);
     await expect.element(input).toHaveValue("");
     await expect.element(sqlite).toHaveAttribute("aria-pressed", "false");
+  });
+
+  function dockFor(id: string, multiSelect = false) {
+    const item = question(id, "web", 10);
+    return (
+      <ThreadQuestionDock
+        threadRef={{ environmentId: laptop, threadId: item.threadId }}
+        projectId={item.projectId}
+        prompts={[
+          {
+            ...questionCardPrompt(item),
+            origin: "t3_question",
+            questions: item.questions.map((q) => ({ ...q, multiSelect })),
+          },
+        ]}
+      />
+    );
+  }
+
+  function advance(ms: number) {
+    return act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  it("counts down across navigation and sends the selected answer after unmount", async () => {
+    reset();
+    await using screen = await render(dockFor("away"));
+    using _timers = fakeTimers();
+    const chip = screen.getByRole("button", { name: /SQLite/ });
+    await chip.click();
+    await expect.element(chip).toHaveAccessibleName(/Undo.*3s/);
+    await screen.rerender(null);
+    await advance(2000);
+    await screen.rerender(dockFor("away"));
+    await expect.element(chip).toHaveAccessibleName(/Undo.*1s/);
+    await screen.unmount();
+    await advance(999);
+    expect(state.commands).toEqual([]);
+    await advance(1);
+    expect(state.commands).toEqual([
+      [
+        RESPOND,
+        "laptop",
+        {
+          threadId: "web",
+          requestId: "away",
+          answers: { q1: "SQLite" },
+          expectedRevision: 1,
+        },
+      ],
+    ]);
+  });
+
+  it("cancels a withdrawn question even after the dock unmounts", async () => {
+    reset();
+    const registry = AtomRegistry.make();
+    registry.set(
+      liveQuestions,
+      AsyncResult.success({ questions: [question("withdraw", "web", 10)] }),
+    );
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>{dockFor("withdraw")}</RegistryContext.Provider>,
+    );
+    using _timers = fakeTimers();
+    const chip = screen.getByRole("button", { name: /SQLite/ });
+    await chip.click();
+    await expect.element(chip).toHaveAccessibleName(/Undo.*3s/);
+    await screen.unmount();
+    registry.set(liveQuestions, AsyncResult.success({ questions: [] }));
+    await advance(3000);
+    expect(state.commands).toEqual([]);
+    registry.dispose();
+  });
+
+  it("undoes the same chip and restarts the full delay for a different chip", async () => {
+    reset();
+    await using screen = await render(dockFor("switch"));
+    using _timers = fakeTimers();
+    const first = screen.getByRole("button", { name: /SQLite/ });
+    await first.click();
+    await first.click();
+    await expect.element(first).toHaveAttribute("aria-pressed", "false");
+    await advance(3000);
+    await first.click();
+    await advance(2000);
+    await screen.getByRole("button", { name: /Postgres/ }).click();
+    await advance(2999);
+    expect(state.commands).toEqual([]);
+    await advance(1);
+    expect(state.commands).toHaveLength(1);
+    expect(state.commands[0]?.[2]).toMatchObject({ answers: { q1: "Postgres" } });
+  });
+
+  it("keeps the pick manual after note focus, details, multi-select or Off", async () => {
+    reset();
+    await using screen = await render(dockFor("focus"));
+    using _timers = fakeTimers();
+    const chip = screen.getByRole("button", { name: /SQLite/ });
+    await chip.click();
+    await screen.getByRole("textbox").click();
+    await expect.element(chip).toHaveAttribute("aria-pressed", "true");
+    await screen.rerender(dockFor("details"));
+    await chip.click();
+    await screen.getByRole("button", { name: "Details" }).click();
+    await expect.element(chip).toHaveAttribute("aria-pressed", "true");
+    await screen.rerender(dockFor("many", true));
+    await chip.click();
+    await screen.rerender(dockFor("off"));
+    localStorage.setItem("t3code.quickAnswerDelay", "0");
+    try {
+      await chip.click();
+      await advance(5000);
+      expect(state.commands).toEqual([]);
+      await screen.getByRole("button", { name: "Submit" }).click();
+      expect(state.commands[0]?.[2]).toMatchObject({ requestId: "off", answers: { q1: "SQLite" } });
+    } finally {
+      localStorage.removeItem("t3code.quickAnswerDelay");
+    }
   });
 
   it("keeps a thread chip and note in the inbox and submits only on Enter", async () => {
