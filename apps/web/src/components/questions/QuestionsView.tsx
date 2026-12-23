@@ -272,14 +272,19 @@ export const QuestionCard = memo(function QuestionCard({
     saveDrafts(next);
     return next;
   };
-  const toggleOption = (questionId: string, optionValue: string, quick = false) => {
+  const toggleOption = (questionId: string, optionValue: string) => {
     const question = prompt.questions.find((entry) => entry.id === questionId);
     if (question === undefined) return false;
     const next = updateAnswer(
       questionId,
       togglePendingUserInputOptionSelection(question, drafts[questionId], optionValue),
     );
-    if (quick && !question.multiSelect && next[questionId]?.selectedOptionValues?.length) {
+    if (
+      compact &&
+      prompt.questions.length === 1 &&
+      !question.multiSelect &&
+      next[questionId]?.selectedOptionValues?.length
+    ) {
       const delay = readQuickAnswerDelay();
       if (delay > 0) {
         startQuickAnswerCountdown(
@@ -465,10 +470,7 @@ export const QuestionCard = memo(function QuestionCard({
         selected={progress.selectedOptionValues}
         disabled={busy || !canOperate}
         countdown={countdown}
-        onExpand={countdown?.cancel}
-        onToggle={(id, value, collapsed) =>
-          toggleOption(id, value, collapsed && prompt.questions.length === 1)
-        }
+        onToggle={toggleOption}
         onDismiss={dismissQuestion}
         cwd={cwd}
         threadRef={threadRef}

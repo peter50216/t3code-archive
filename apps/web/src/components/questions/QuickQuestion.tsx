@@ -33,7 +33,6 @@ export function QuickQuestion({
   selected,
   disabled,
   countdown,
-  onExpand,
   onToggle,
   onDismiss,
   cwd,
@@ -44,8 +43,7 @@ export function QuickQuestion({
   selected: readonly string[];
   disabled: boolean;
   countdown: QuickAnswerCountdown | null;
-  onExpand: (() => void) | undefined;
-  onToggle: (id: string, value: string, collapsed: boolean) => void;
+  onToggle: (id: string, value: string) => void;
   onDismiss: () => void;
   cwd: string | undefined;
   threadRef: ScopedThreadRef;
@@ -72,7 +70,7 @@ export function QuickQuestion({
           variant="ghost"
           aria-expanded={details}
           onClick={() => {
-            if (!details) onExpand?.();
+            countdown?.cancel();
             setDetails(!details);
           }}
         >
@@ -129,7 +127,7 @@ export function QuickQuestion({
                     type="button"
                     aria-pressed={checked}
                     disabled={disabled}
-                    onClick={() => onToggle(question.id, value, !details)}
+                    onClick={() => onToggle(question.id, value)}
                     className="relative inline-flex min-h-8 max-w-full cursor-pointer items-center overflow-hidden rounded-full border bg-background px-3 py-1 text-start text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 aria-pressed:border-primary aria-pressed:bg-primary/10 sm:min-h-7 sm:text-xs"
                   >
                     {active && <CountdownFill key={active.deadline} {...active} />}
