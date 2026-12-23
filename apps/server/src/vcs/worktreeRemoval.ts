@@ -1,4 +1,4 @@
-import { GitCommandError } from "@t3tools/contracts";
+import { GitCommandError, type VcsError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -109,6 +109,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
   readonly worktreePath: string;
   readonly force: boolean;
   readonly allowUntracked?: boolean;
+  readonly forgetJjWorkspace?: Effect.Effect<unknown, VcsError>;
   readonly execute: GitVcsDriver.GitVcsDriver["Service"]["execute"];
   readonly run: (args: ReadonlyArray<string>, cwd: string) => Effect.Effect<A, E, R>;
 }) {
@@ -128,9 +129,10 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       detail: `fatal: ${message}`,
       ...(cause === undefined ? {} : { cause }),
     });
-  if (
-    yield* fileSystem.exists(path.join(worktreePath, ".jj")).pipe(Effect.orElseSucceed(() => true))
-  ) {
+  const hasJj = yield* fileSystem
+    .exists(path.join(worktreePath, ".jj"))
+    .pipe(Effect.mapError((cause) => refuse("cannot inspect Jujutsu metadata", cause)));
+  if (hasJj !== Boolean(input.forgetJjWorkspace)) {
     return yield* refuse(
       "This folder contains a Jujutsu workspace. Remove it manually to preserve its local data.",
     );
@@ -164,6 +166,7 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
     Effect.orElseSucceed(() => false),
   );
   if (!linked) {
+    if (hasJj) return yield* refuse("not a linked Jujutsu workspace");
     return yield* input.run(
       [
         // Git's own check honors status.showUntrackedFiles=no and would delete untracked files.
@@ -307,6 +310,11 @@ export const removeLinkedWorktree = Effect.fn("WorktreeRemoval.removeLinkedWorkt
       );
   }
 
+  if (input.forgetJjWorkspace) {
+    yield* input.forgetJjWorkspace.pipe(
+      Effect.mapError((cause) => refuse("could not forget the Jujutsu workspace", cause)),
+    );
+  }
   const failedToDelete = (cause: unknown) => refuse(`failed to delete '${worktreePath}'`, cause);
   const folderFailure = yield* removeFolder(worktreePath).pipe(
     Effect.mapError(failedToDelete),
