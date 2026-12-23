@@ -51,8 +51,8 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
 import {
-  groupStaffs,
   groupProjects,
+  groupStaffs,
   projectStatuses,
   type ProjectStatus,
 } from "./chat/projectStatus";
@@ -346,6 +346,43 @@ it("puts pending decisions first even without a chat and separates unseen result
   ]);
   expect(groupProjects([row("Seen", 1, "idle")]).map((group) => group.kind)).toEqual(["idle"]);
   expect(groupProjects([])).toEqual([]);
+});
+
+it("orders settled Staffs by the latest settlement, including archives and legacy chats", () => {
+  const at = (day: number) => `2026-03-0${day}T00:00:00.000Z`;
+  const projects = ["First", "Archive", "Legacy", "Last"].map((title) => ({
+    id: ProjectId.make(title),
+    title,
+    workspaceRoot: "/" + title,
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: at(1),
+    updatedAt: at(1),
+    archivedAt: title === "Archive" ? at(3) : null,
+  }));
+  const chat = (title: string, settledAt: string | null) =>
+    makeThread({
+      id: ThreadId.make(title),
+      projectId: ProjectId.make(title),
+      projectChat: {},
+      settledOverride: "settled",
+      settledAt,
+      updatedAt: title === "Legacy" ? at(2) : at(6),
+    });
+  const first = chat("First", at(1));
+  const last = chat("Last", at(4));
+  const legacy = chat("Legacy", null);
+  const order = (row: Thread) => {
+    const chats = new Map([row, last, legacy].map((item) => [item.id, item]));
+    return groupStaffs(localEnvironmentId, projects, chats, new Map()).settled.map((p) => p.title);
+  };
+  expect(order(first)).toEqual(["Last", "Archive", "Legacy", "First"]);
+  expect(order({ ...first, settledOverride: "active", settledAt: null })).toEqual([
+    "Last",
+    "Archive",
+    "Legacy",
+  ]);
+  expect(order(chat("First", at(5)))).toEqual(["First", "Last", "Archive", "Legacy"]);
 });
 
 function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {

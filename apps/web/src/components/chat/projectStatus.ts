@@ -3,6 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell as Shell } from "@t3tools/client-runtime/state/models";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
+import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 
@@ -125,6 +126,10 @@ export function groupProjects<Row extends ProjectRow>(rows: readonly Row[]) {
   ].filter((group) => group.rows.length > 0);
 }
 
+export function isStaffChatSettled(chat: Shell | undefined) {
+  return chat?.settledAt != null || chat?.settledOverride === "settled";
+}
+
 export function groupStaffs(
   environmentId: EnvironmentId,
   projects: readonly OrchestrationProjectShell[],
@@ -135,12 +140,20 @@ export function groupStaffs(
   for (const chat of chats.values()) {
     if (chat.environmentId === environmentId) byProject.set(chat.projectId, chat);
   }
-  const settled: OrchestrationProjectShell[] = [];
+  const settled = [];
   const rows = [];
   for (const project of projects) {
     const chat = byProject.get(project.id);
-    if (project.archivedAt || chat?.settledAt) {
-      settled.push(project);
+    if (project.archivedAt || isStaffChatSettled(chat)) {
+      const settledAt =
+        toSortableTimestamp(chat?.settledAt ?? undefined) ??
+        toSortableTimestamp(project.archivedAt ?? undefined) ??
+        toSortableTimestamp(chat?.updatedAt) ??
+        toSortableTimestamp(chat?.createdAt) ??
+        toSortableTimestamp(project.updatedAt) ??
+        toSortableTimestamp(project.createdAt) ??
+        0;
+      settled.push({ project, settledAt });
       continue;
     }
     const status = chat ? statuses.get(key(chat)) : undefined;
@@ -152,5 +165,6 @@ export function groupStaffs(
       activity: status?.activity ?? Date.parse(chat?.updatedAt ?? project.updatedAt),
     });
   }
-  return { groups: groupProjects(rows), settled };
+  settled.sort((a, b) => b.settledAt - a.settledAt);
+  return { groups: groupProjects(rows), settled: settled.map(({ project }) => project) };
 }
