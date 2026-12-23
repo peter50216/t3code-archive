@@ -25,6 +25,7 @@ import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
 import {
   childThreadInputsTitle,
+  crossProjectWorkers,
   createEnvironmentThreadShellAtoms,
   quietThreadShellList,
 } from "./threadShell.ts";
@@ -1259,6 +1260,24 @@ describe("v2 thread shell lists", () => {
 });
 
 describe("filterVisibleThreadListThreads", () => {
+  it("places a local cross-project worker only under its initiating thread", () => {
+    const parent = presentThreadShell(environmentId, v2ThreadShell);
+    const worker = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      id: ThreadId.make("worker"),
+      projectId: otherProjectId,
+      lineage: {
+        parentThreadId: parent.id,
+        rootThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    const rows = [parent, worker, { ...parent, environmentId: remoteEnvironmentId }];
+    expect([...crossProjectWorkers(rows).values()]).toEqual([[worker]]);
+    expect(filterVisibleThreadListThreads(rows)).not.toContain(worker);
+    expect(crossProjectWorkers([parent, { ...worker, projectId: parent.projectId }]).size).toBe(0);
+  });
+
   it("lists a moved thread once, where it continues", () => {
     const here = EnvironmentId.make("environment-here");
     const there = EnvironmentId.make("environment-there");

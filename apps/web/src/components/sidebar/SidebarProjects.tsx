@@ -5,6 +5,7 @@ import { ProjectStatusBadge } from "../chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
 import { isStaffProjectId, type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
+import { Fragment, type ReactNode } from "react";
 import { T } from "gt-react";
 import { LayoutDashboardIcon, MessagesSquareIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
@@ -79,12 +80,14 @@ export function useProjectChatGroups(
 
 export function SidebarProjects({
   groups,
+  workerRows,
   environments,
   navigate,
   activeKey,
   dashboard,
   blocking,
 }: {
+  workerRows: ReadonlyMap<string, ReactNode>;
   groups: ReturnType<typeof useProjectChatGroups>["groups"];
   environments: ReadonlyMap<EnvironmentId, string>;
   navigate: (ref: ScopedThreadRef) => void;
@@ -119,24 +122,26 @@ export function SidebarProjects({
           {rows.map(({ key, chat, title, status }) => {
             const active = key === activeKey;
             return (
-              <SidebarMenuButton
-                key={key}
-                ref={active ? reveal : undefined}
-                isActive={active}
-                onClick={() => navigate(scopeThreadRef(chat.environmentId, chat.id))}
-                title={chat.projectChat?.focus}
-              >
-                <MessagesSquareIcon />
-                <span className="min-w-0 flex-1 truncate" dir="auto">
-                  {title}
-                </span>
-                {environments.size > 1 && (
-                  <span className="max-w-12 truncate text-xs text-muted-foreground">
-                    {environments.get(chat.environmentId)}
+              <Fragment key={key}>
+                <SidebarMenuButton
+                  ref={active ? reveal : undefined}
+                  isActive={active}
+                  onClick={() => navigate(scopeThreadRef(chat.environmentId, chat.id))}
+                  title={chat.projectChat?.focus}
+                >
+                  <MessagesSquareIcon />
+                  <span className="min-w-0 flex-1 truncate" dir="auto">
+                    {title}
                   </span>
-                )}
-                {status && <ProjectStatusBadge status={status} />}
-              </SidebarMenuButton>
+                  {environments.size > 1 && (
+                    <span className="max-w-12 truncate text-xs text-muted-foreground">
+                      {environments.get(chat.environmentId)}
+                    </span>
+                  )}
+                  {status && <ProjectStatusBadge status={status} />}
+                </SidebarMenuButton>
+                {workerRows.get(key)}
+              </Fragment>
             );
           })}
         </section>

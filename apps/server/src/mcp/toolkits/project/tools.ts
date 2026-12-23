@@ -15,6 +15,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ListedProject,
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectRoleModels,
@@ -64,14 +65,16 @@ const shared = {
 };
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
-  description: "List projects. Pages can shift.",
+  description:
+    "List projects and active Topic Staffs. Empty scopedProjectIds means all projects. includeArchived also lists settled and archived Staffs.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    includeArchived: Schema.optional(Schema.Boolean),
     cursor: Schema.optional(NonNegativeInt),
     limit: Schema.optional(clampedPositiveInt(100)),
   }),
   success: Schema.Struct({
-    projects: Schema.Array(Project),
+    projects: Schema.Array(ListedProject),
     nextCursor: Schema.NullOr(NonNegativeInt),
   }),
 })

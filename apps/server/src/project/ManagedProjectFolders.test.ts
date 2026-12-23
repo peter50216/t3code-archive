@@ -182,6 +182,12 @@ it.effect("isolates Staff folders and scopes through rename, archive and deletio
         archived: true,
         scopedProjectIds: [target],
       });
+      const list = (includeArchived: boolean) =>
+        projects
+          .listPage({ cursor: 0, limit: 10, includeArchived })
+          .pipe(Effect.map((page) => page.projects.map((project) => project.id)));
+      assert.notInclude(yield* list(false), projectId);
+      assert.include(yield* list(true), projectId);
       assert.equal(renamed.title, "Renamed");
       assert.deepEqual(renamed.trackedFolders, []);
       assert.deepEqual(yield* scope, [target]);

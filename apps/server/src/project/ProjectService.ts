@@ -8,6 +8,7 @@ import {
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
   type Project,
+  type ListedProject,
   type ProjectCreatePayload,
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
@@ -212,9 +213,10 @@ export class ProjectService extends Context.Service<
      */
     readonly listPage: (input: {
       readonly cursor: number;
+      readonly includeArchived?: boolean;
       readonly limit: number;
     }) => Effect.Effect<
-      { readonly projects: ReadonlyArray<Project>; readonly nextCursor: number | null },
+      { readonly projects: ReadonlyArray<ListedProject>; readonly nextCursor: number | null },
       ProjectOperationError
     >;
     readonly getShell: (
@@ -1127,16 +1129,39 @@ export const make = Effect.gen(function* () {
   });
 
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
-    function* ({ cursor, limit }) {
-      const rows = (yield* listRows).filter(
-        (project) => project.deletedAt === null && !isStaffProjectId(project.projectId),
+    function* ({ cursor, limit, includeArchived }) {
+      const candidates = (yield* listRows).filter((row) => row.deletedAt === null);
+      const chats = candidates.some((row) => isStaffProjectId(row.projectId))
+        ? yield* threadProjections
+            .listStaffChats()
+            .pipe(
+              Effect.mapError(
+                (cause) => new ProjectOperationError({ operation: "list-projects", cause }),
+              ),
+            )
+        : [];
+      const staff = new Map(chats.map((chat) => [chat.projectId, chat]));
+      const rows = candidates.filter(
+        (row) =>
+          includeArchived ||
+          !isStaffProjectId(row.projectId) ||
+          (!row.archivedAt && !staff.get(row.projectId)?.settled),
       );
       const projects = yield* Effect.forEach(
         rows.slice(cursor, cursor + limit),
-        (row) =>
+        (row) => {
+          if (isStaffProjectId(row.projectId)) {
+            const chat = staff.get(row.projectId);
+            return Effect.succeed({
+              ...toProject(row, null),
+              settled: !!chat?.settled,
+              ...(chat && { projectChatThreadId: chat.threadId }),
+              ...(chat?.focus && { projectFocus: chat.focus }),
+            });
+          }
           // A catalog lookup needs repository identities. Refreshing every project's folders
           // here competes with turn startup for the same filesystem workers.
-          projectEnrichment.getAvailable(row.workspaceRoot).pipe(
+          return projectEnrichment.getAvailable(row.workspaceRoot).pipe(
             Effect.map((enrichment) => toProject(row, enrichment)),
             Effect.filterOrElse(
               (project) => project.repositoryIdentity !== null,
@@ -1145,7 +1170,8 @@ export const make = Effect.gen(function* () {
                   .readRepositoryIdentity(project.workspaceRoot)
                   .pipe(Effect.map((repositoryIdentity) => ({ ...project, repositoryIdentity }))),
             ),
-          ),
+          );
+        },
         { concurrency: 8 },
       );
       return { projects, nextCursor: cursor + limit < rows.length ? cursor + limit : null };

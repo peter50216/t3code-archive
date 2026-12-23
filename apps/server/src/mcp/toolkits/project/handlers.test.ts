@@ -1259,7 +1259,12 @@ it.effect("concurrent requests create one empty project chat and replace it afte
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
         Effect.provideContext(built),
       );
-      const staff = { projectId: yield* folders.createStaffProject({ title: "Release" }) };
+      const staff = {
+        projectId: yield* folders.createStaffProject({
+          title: "Release",
+          scopedProjectIds: [projectId],
+        }),
+      };
       const ensureStaff = () => call("t3_project_chat_ensure", staff);
       const chats = yield* Effect.all([ensureStaff(), ensureStaff()], { concurrency: "unbounded" });
       const resultsStaff = chats.map((chat) => chat.at(-1)!.result);
@@ -1272,6 +1277,38 @@ it.effect("concurrent requests create one empty project chat and replace it afte
       const created = resultsStaff.find((result) => "created" in result && result.created);
       if (!created || !("threadId" in created)) return yield* Effect.die("Missing Staff chat");
       const { thread } = yield* orchestrator.getThreadProjection(created.threadId);
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        threadId: thread.id,
+        commandId: CommandId.make("staff-focus"),
+        projectChat: { focus: "Coordinate releases" },
+      });
+      const discover = Effect.fn(function* (includeArchived = false) {
+        const result = (yield* call("t3_project_list", { includeArchived })).at(-1)!.result;
+        if (!("projects" in result)) return yield* Effect.die(result);
+        return result.projects.find((entry) => entry.id === staff.projectId);
+      });
+      expect(yield* discover()).toMatchObject({
+        title: "Release",
+        projectChatThreadId: thread.id,
+        projectFocus: "Coordinate releases",
+        scopedProjectIds: [projectId],
+        settled: false,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-staff"),
+        threadId: thread.id,
+      });
+      expect(yield* discover()).toBeUndefined();
+      expect(yield* discover(true)).toMatchObject({ settled: true });
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("reopen-staff"),
+        threadId: thread.id,
+        reason: "user",
+      });
+      expect(yield* discover()).toMatchObject({ projectChatThreadId: thread.id, settled: false });
       yield* folders.createStaffProject({ title: "Planning" });
       yield* folders.ensureScratchProject;
       const scratch = Option.getOrThrow(yield* folders.scratchRoot);

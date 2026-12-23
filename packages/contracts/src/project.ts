@@ -224,6 +224,15 @@ export const Project = Schema.Struct({
 });
 export type Project = typeof Project.Type;
 
+export const ListedProject = Schema.Struct({
+  ...Project.fields,
+  projectChatThreadId: Schema.optionalKey(ThreadId),
+  projectFocus: Schema.optionalKey(Schema.String),
+  scopedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+  settled: Schema.optionalKey(Schema.Boolean),
+});
+export type ListedProject = typeof ListedProject.Type;
+
 export const ProjectSnapshot = Schema.Struct({
   projects: Schema.Array(Project),
   updatedAt: IsoDateTime,

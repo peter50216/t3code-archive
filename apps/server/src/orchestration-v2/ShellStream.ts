@@ -14,6 +14,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   isListedThreadLineage,
+  isStaffProjectId,
   isLiveSubagentShell,
   isMovedThreadId,
   isOlderSettledThreadShell,
@@ -236,9 +237,10 @@ const NEWEST_SETTLED_KEPT = 25;
 function newestSettledCutMs(rows: ReadonlyArray<ShellTrimRow>): number | undefined {
   const settledTimes = rows
     .flatMap((row) =>
-      isListedThreadLineage(row.lineage) &&
       row.settledOverride === "settled" &&
-      row.settledAt !== null
+      row.settledAt !== null &&
+      isListedThreadLineage(row.lineage) &&
+      !isStaffProjectId(row.projectId)
         ? [DateTime.toEpochMillis(row.settledAt)]
         : [],
     )
@@ -285,15 +287,21 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
  * The subagents `keep` picks and every subagent above them, so a walk from a kept child to the
  * row that badges it never meets a gap.
  */
-function subagentChainIds<Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">>(
+function subagentChainIds<Row extends ShellTrimRow>(
   rows: ReadonlyArray<Row>,
   keep: (row: Row) => boolean,
 ): ReadonlySet<string> {
   let byId: Map<string, Row> | undefined;
   const kept = new Set<string>();
   for (const row of rows) {
-    if (row.lineage.relationshipToParent !== "subagent" || !keep(row)) continue;
+    if (row.lineage.relationshipToParent !== "subagent") continue;
+    const required = keep(row);
+    if (!required && row.settledAt != null) continue;
     byId ??= new Map(rows.map((row) => [row.id, row]));
+    if (!required) {
+      const parent = row.lineage.parentThreadId && byId.get(row.lineage.parentThreadId);
+      if (!parent || parent.projectId === row.projectId) continue;
+    }
     let current: Row | undefined = row;
     while (current?.lineage.relationshipToParent === "subagent" && !kept.has(current.id)) {
       kept.add(current.id);
@@ -372,9 +380,8 @@ function omitOlderSettledShellsWith(
 }
 
 /**
- * Idle subagents have no sidebar row; opted-in clients read them from their thread family. A child
- * stays while live or the parent of a linked environment's task, with every subagent above it, so
- * walks over shell rows never meet a gap. `guardShellChains` covers a dormant chain that wakes.
+ * Keep unsettled cross-project workers for the sidebar. Clients fetch other idle children from
+ * the thread family. Live children and parents of remote tasks also keep their ancestor chain.
  */
 export function omitIdleSubagentShells(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,

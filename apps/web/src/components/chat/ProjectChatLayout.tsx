@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { useDestinationThreadShells } from "~/state/entities";
+import { useDestinationThreadShells, useProjects } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -138,6 +138,7 @@ function ProjectChat({
   // The shared inbox includes only message-mode questions. A live request blocks its worker.
   const waiting = childShells.filter(isBlockingWorker);
   const [focused, setFocused] = useState<ThreadId>();
+  const projects = useProjects();
   const project = scopeProjectRef(thread.environmentId, thread.projectId);
   const open = sheet ? sheetOpen : !collapsed;
   const setOpen = (value: boolean) => (sheet ? setSheetOpen(value) : setCollapsed(!value));
@@ -314,6 +315,12 @@ function ProjectChat({
     task.title || task.prompt.split("\n")[0] || gt`Worker`;
   const workerCard = ([id, task]: [ThreadId, OrchestrationV2Subagent]) => {
     const shell = shells.get(id);
+    const target =
+      shell && shell.projectId !== thread.projectId
+        ? (projects.find(
+            (entry) => entry.environmentId === thread.environmentId && entry.id === shell.projectId,
+          )?.title ?? shell.projectId)
+        : null;
     const isSettled = !!shell?.settledAt;
     const action = isSettled ? gt`Un-settle thread` : gt`Settle thread`;
     const detail = task.result || task.progress;
@@ -330,6 +337,11 @@ function ProjectChat({
         <div className="flex min-w-0 items-center gap-2">
           <WorkStatus task={task} />
           {link(id, taskTitle(task))}
+          {target && (
+            <span className="max-w-28 truncate text-xs text-muted-foreground" dir="auto">
+              {target}
+            </span>
+          )}
           {canOperate && shell && (isSettled || workBucket(task) !== "active") && (
             <Button
               variant="ghost-muted"

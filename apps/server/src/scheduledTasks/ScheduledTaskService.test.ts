@@ -42,6 +42,7 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
@@ -704,6 +705,51 @@ it.effect("a restart still sends today's slot when the stored time is from anoth
     assert.deepEqual(launches, ["Run task"]);
     assert.equal(row?.next_run_at, nextSlotIso);
   }),
+);
+
+it.effect("skips Staff checks during settlement and keeps the schedule for reopening", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projectId = yield* folders.createStaffProject({ title: "Release" });
+      const threadId = ThreadId.make("thread:staff");
+      yield* seedThread(threadId, projectId, { projectChat: {} });
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { task } = yield* service.upsert({
+        id: ScheduledTaskId.make("task:staff"),
+        title: "Nightly",
+        prompt: "Check progress",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId,
+        threadId,
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        threadId,
+        commandId: CommandId.make("settle"),
+      });
+      yield* TestClock.adjust("66 seconds");
+      const [skipped] = (yield* service.list()).tasks;
+      assert.equal(skipped?.runCount, 0);
+      assert.notEqual(skipped?.nextRunAt, task.nextRunAt);
+      assert.isTrue(skipped?.enabled);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        reason: "user",
+        threadId,
+        commandId: CommandId.make("reopen"),
+      });
+      yield* TestClock.adjust("60 seconds");
+      assert.equal((yield* service.list()).tasks[0]?.runCount, 1);
+    }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql })));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("thread cleanup notifies subscribers and a finishing run cannot recreate the task", () =>

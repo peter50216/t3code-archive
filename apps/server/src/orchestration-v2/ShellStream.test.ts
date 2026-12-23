@@ -178,6 +178,7 @@ describe("omitIdleSubagentShells", () => {
   ) =>
     shellFixture({
       id: ThreadId.make(id),
+      projectId: ProjectId.make("source"),
       lineage: {
         parentThreadId: parent === null ? null : ThreadId.make(parent),
         relationshipToParent: parent === null ? null : "subagent",
@@ -194,6 +195,11 @@ describe("omitIdleSubagentShells", () => {
     const threads = [
       row("root", null),
       row("idle", "root"),
+      row("cross-project", "root", { projectId: ProjectId.make("target") }),
+      row("settled-worker", "root", {
+        projectId: ProjectId.make("target"),
+        settledAt: DateTime.makeUnsafe(0),
+      }),
       row("running", "root", { activityRunStatus: "running" }),
       row("queued", "root", { status: "queued" }),
       row("asking", "root", {
@@ -215,6 +221,7 @@ describe("omitIdleSubagentShells", () => {
     ];
     expect(omitIdleSubagentShells(threads).map((thread) => thread.id)).toEqual([
       "root",
+      "cross-project",
       "running",
       "queued",
       "asking",
@@ -386,12 +393,14 @@ describe("omitOlderSettledShells", () => {
       ...newest,
       sideChat,
       row("old", 30),
+      row("staff", 40, { projectId: ProjectId.make("t3:staff:release") }),
       row("b-old", 40),
       row("unsettled", null),
     ]);
     expect(result.threads.map((thread) => thread.id)).toEqual([
       ...newest.map((thread) => thread.id),
       "side-chat",
+      "staff",
       "unsettled",
     ]);
     expect(result.olderSettled).toEqual({

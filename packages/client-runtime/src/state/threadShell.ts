@@ -18,6 +18,7 @@ import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2Pe
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import { sameData, sameDataIgnoring } from "./sameData.ts";
 import { getShellArrayReplacementIndex } from "./shellReducer.ts";
 
@@ -68,6 +69,33 @@ const isChildRunLive = (thread: Pick<OrchestrationV2ThreadShell, "activityRunSta
       thread.status === "starting" ||
       thread.status === "running" ||
       thread.status === "waiting";
+
+export function crossProjectWorkers(threads: readonly EnvironmentThreadShell[]) {
+  const byParent = new Map<string, EnvironmentThreadShell[]>();
+  for (const worker of threads) {
+    const { parentThreadId, relationshipToParent, sideChat } = worker.lineage;
+    if (
+      !parentThreadId ||
+      relationshipToParent !== "subagent" ||
+      sideChat ||
+      worker.archivedAt ||
+      worker.settledAt
+    )
+      continue;
+    const key = scopedThreadKey({ environmentId: worker.environmentId, threadId: parentThreadId });
+    const siblings = byParent.get(key);
+    if (siblings) siblings.push(worker);
+    else byParent.set(key, [worker]);
+  }
+  const result = new Map<string, EnvironmentThreadShell[]>();
+  for (const parent of threads) {
+    if (!byParent.size) break;
+    const key = scopedThreadKey({ environmentId: parent.environmentId, threadId: parent.id });
+    const workers = byParent.get(key)?.filter((worker) => worker.projectId !== parent.projectId);
+    if (workers?.length) result.set(key, workers);
+  }
+  return result;
+}
 
 /**
  * Whether a thread shows under its parent rather than in thread lists: a

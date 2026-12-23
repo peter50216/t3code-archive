@@ -2,6 +2,7 @@ import {
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  isStaffProjectId,
   type ProjectId,
   ScheduledTask,
   ScheduledTaskError,
@@ -1424,6 +1425,25 @@ export const layer = Layer.effect(
               DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(startedAt)))
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
+        }
+        if (isStaffProjectId(active.projectId)) {
+          const [inactive] = yield* sql`
+            SELECT 1 FROM projection_projects p
+            WHERE p.project_id = ${active.projectId}
+              AND (p.archived_at IS NOT NULL OR EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_threads t
+                WHERE t.project_id = p.project_id AND t.deleted_at IS NULL
+                  AND json_type(t.payload_json, '$.projectChat') = 'object'
+                  AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL
+              ))
+          `.pipe(NodeSqliteClient.readOnly);
+          if (inactive) {
+            const reason = "Reopen this Staff to run its tasks.";
+            if (webhook) return yield* new WebhookDeliverySkipped({ reason });
+            if (trigger !== "scheduled") return yield* taskError(reason, { taskId: active.id });
+            yield* rescheduleMissedRun(active, startedAt, reason);
+            return { task: active, threadId: null, dispatchFailed: false };
+          }
         }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.

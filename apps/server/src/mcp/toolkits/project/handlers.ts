@@ -9,6 +9,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
+  isStaffProjectId,
   type TaskFolderError,
   type Project as ProjectRecord,
   type RunId,
@@ -222,6 +223,11 @@ const savedProjectSettings = (settings: Settings) => {
     const resolved = resolveProjectSettings(settings, project.id, project);
     return {
       ...project,
+      ...(isStaffProjectId(project.id)
+        ? {
+            scopedProjectIds: settings.projectSettingsOverrides[project.id]?.scopedProjectIds ?? [],
+          }
+        : {}),
       defaultModelSelection:
         resolved.sources.defaultModelSelection === "project"
           ? resolved.settings.defaultModelSelection
@@ -928,7 +934,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const projects = yield* access;
       // Identities are resolved: linked environments find this side's project by repository.
       const page = yield* projects
-        .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
+        .listPage({
+          cursor: input.cursor ?? 0,
+          limit: input.limit ?? 20,
+          includeArchived: input.includeArchived ?? false,
+        })
         .pipe(Effect.mapError(unavailable));
       return { ...page, projects: page.projects.map(yield* withSavedProjectSettings) };
     }),

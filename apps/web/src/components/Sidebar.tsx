@@ -79,7 +79,10 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import {
+  crossProjectWorkers,
+  resolveListedAncestorThreadRef,
+} from "@t3tools/client-runtime/state/threads";
 
 import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -1255,12 +1258,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectChats = new Map(
     allThreads.filter((t) => t.projectChat && !t.archivedAt).map((t) => [threadShellKey(t), t]),
   );
+  const routeRowThreadKey =
+    routeThreadRef === null
+      ? null
+      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, allThreads));
   const projectsTab =
     tabOverride && tabOverride.route === tabRoute
       ? tabOverride.projects
       : dashboard ||
         (routeThreadKey
-          ? projectChats.has(routeThreadKey)
+          ? projectChats.has(routeRowThreadKey ?? routeThreadKey)
           : routeTarget?.kind === "draft"
             ? false
             : preferProjects);
@@ -1280,10 +1287,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
-  const routeRowThreadKey =
-    routeThreadRef === null
-      ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1715,6 +1718,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ...(state ? { state } : {}),
     });
   };
+
+  const workerRows = new Map<string, ReactNode>();
+  for (const [key, workers] of crossProjectWorkers(allThreads)) {
+    workerRows.set(
+      key,
+      workers.map((worker) => {
+        const ref = scopeThreadRef(worker.environmentId, worker.id);
+        const target =
+          projectByKey.get(`${worker.environmentId}:${worker.projectId}`)?.title ??
+          worker.projectId;
+        return (
+          <div key={worker.id} className="ms-4 border-s">
+            <SidebarMenuButton
+              size="sm"
+              isActive={threadShellKey(worker) === routeThreadKey}
+              onClick={() => void navigateToThread(ref)}
+            >
+              <span className="min-w-0 flex-1 truncate text-start" dir="auto">
+                {worker.title}
+              </span>
+              <span className="max-w-28 truncate text-muted-foreground" dir="auto">
+                {target}
+              </span>
+            </SidebarMenuButton>
+          </div>
+        );
+      }),
+    );
+  }
 
   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
     clearSelection();
@@ -3869,6 +3901,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 }
                 canOperate={operableEnvironments.has(environmentId)}
                 statuses={projectStatuses}
+                chats={projectChats}
+                workerRows={workerRows}
                 activeKey={routeThreadKey}
                 navigate={navigateToThread}
               />
@@ -3876,6 +3910,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {projectsTab && (
             <SidebarProjects
               groups={projectChatGroups}
+              workerRows={workerRows}
               environments={environmentLabelById}
               activeKey={routeThreadKey}
               dashboard={dashboard}
@@ -4179,6 +4214,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             optimisticDrop !== null
                           }
                           thread={thread}
+                          workerRows={workerRows.get(threadKey)}
                           variant={rowVariant}
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread

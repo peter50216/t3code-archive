@@ -662,6 +662,11 @@ function SubagentRowItem(props: {
         titleBadge={
           <>
             {openDot(childThreadId)}
+            {childProject && childProject.id !== ctx.currentThread?.projectId && (
+              <span className="max-w-28 truncate text-xs text-muted-foreground" dir="auto">
+                {childProject.title}
+              </span>
+            )}
             {row.childCount > 0 ? (
               <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-muted-foreground">
                 <GitForkIcon aria-hidden className="size-3" />

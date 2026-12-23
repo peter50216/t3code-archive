@@ -2139,6 +2139,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  const inactiveStaff = Effect.fn("Orchestrator.inactiveStaff")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    if (thread.settledAt !== null) return true;
+    const project = yield* projects.get(thread.projectId);
+    return Option.isNone(project) || project.value.archivedAt != null;
+  });
+
   const providerSessionIdFor = (input: {
     readonly adapter: ProviderAdapter.ProviderAdapter["Service"];
     readonly providerInstanceId: ProviderInstanceId;
@@ -5536,6 +5544,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    if (
+      command.type === "thread.archive" &&
+      thread.projectChat &&
+      isStaffProjectId(thread.projectId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Settle the Staff to preserve its chat, or archive the Staff project.",
       });
     }
     if (
@@ -9028,6 +9047,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           projection.thread.deletedAt !== null
             ? `Thread ${command.threadId} is deleted.`
             : `Thread ${command.threadId} is archived.`,
+      });
+    }
+
+    if (
+      isStaffProjectId(projection.thread.projectId) &&
+      (yield* inactiveStaff(projection.thread).pipe(mapDispatchError(command)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Reopen this Staff before sending a message.",
       });
     }
 
@@ -18293,6 +18323,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       deferToSibling ||
       input.parentRun === undefined ||
       input.parentProjection.thread.archivedAt !== null ||
+      (isStaffProjectId(input.parentProjection.thread.projectId) &&
+        (yield* mapDelegatedCompletionError(inactiveStaff(input.parentProjection.thread)))) ||
       input.parentProjection.thread.deletedAt !== null ||
       (cohort !== undefined && cohort.disposition !== "open")
     ) {

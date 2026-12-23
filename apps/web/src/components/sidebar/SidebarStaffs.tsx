@@ -11,7 +11,9 @@ import type { EnvironmentId, OrchestrationProjectShell, ScopedThreadRef } from "
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon, MessagesSquareIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { threadEnvironment } from "~/state/threads";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { useState, type ReactNode } from "react";
 import { readLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readThreadShells } from "~/state/entities";
@@ -28,6 +30,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 
 interface StaffProps {
+  chats: ReadonlyMap<string, EnvironmentThreadShell>;
+  workerRows: ReadonlyMap<string, ReactNode>;
   environmentId: EnvironmentId;
   canOperate: boolean;
   activeKey: string | null;
@@ -41,6 +45,13 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const [archived, setArchived] = useState(false);
   const projects = useAtomValue(environmentProjects.staffProjectsAtom(props.environmentId));
+  const settled = new Set(
+    Array.from(props.chats.values())
+      .filter((chat) => chat.environmentId === props.environmentId && chat.settledAt)
+      .map((chat) => chat.projectId),
+  );
+  const inactive = (project: OrchestrationProjectShell) =>
+    project.archivedAt || settled.has(project.id);
   if (!props.canOperate && !projects.length) return null;
   return (
     <section className="mb-2 border-b border-sidebar-border pb-2">
@@ -63,11 +74,11 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
         )}
       </div>
       {projects
-        .filter((p) => !p.archivedAt)
+        .filter((p) => !inactive(p))
         .map((project) => (
           <StaffRow key={project.id} {...props} project={project} />
         ))}
-      {projects.some((p) => p.archivedAt) && (
+      {projects.some(inactive) && (
         <>
           <Button
             size="sm"
@@ -79,7 +90,7 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
           </Button>
           {archived &&
             projects
-              .filter((p) => p.archivedAt)
+              .filter(inactive)
               .map((project) => <StaffRow key={project.id} {...props} project={project} />)}
         </>
       )}
@@ -94,6 +105,8 @@ function StaffRow({
   navigate,
   activeKey,
   statuses,
+  chats,
+  workerRows,
 }: StaffProps & { project: OrchestrationProjectShell }) {
   const gt = useGT();
   const m = useMessages();
@@ -106,6 +119,9 @@ function StaffRow({
   const thread = threadId && scopeThreadRef(environmentId, threadId);
   const key = thread && scopedThreadKey(thread);
   const status = key && statuses.get(key);
+  const settle = useOrchestrationCommand(threadEnvironment.settle);
+  const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
+  const settled = key && chats.get(key)?.settledAt;
   const removeStaff = async () => {
     const api = readLocalApi();
     if (!api) return;
@@ -144,47 +160,63 @@ function StaffRow({
     </>
   );
   return (
-    <div className="flex items-center gap-1">
-      <div className="min-w-0 flex-1">
-        {thread ? (
-          <SidebarMenuButton isActive={activeKey === key} onClick={() => navigate(thread)}>
-            {name}
-          </SidebarMenuButton>
-        ) : canOperate && !project.archivedAt ? (
-          <StartProjectChat project={ref} draftId={undefined} navigateToThread={navigate}>
-            {name}
-          </StartProjectChat>
-        ) : (
-          <SidebarMenuButton disabled>{name}</SidebarMenuButton>
+    <>
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          {thread ? (
+            <SidebarMenuButton isActive={activeKey === key} onClick={() => navigate(thread)}>
+              {name}
+            </SidebarMenuButton>
+          ) : canOperate && !project.archivedAt ? (
+            <StartProjectChat project={ref} draftId={undefined} navigateToThread={navigate}>
+              {name}
+            </StartProjectChat>
+          ) : (
+            <SidebarMenuButton disabled>{name}</SidebarMenuButton>
+          )}
+        </div>
+        {canOperate && (
+          <Menu>
+            <MenuTrigger
+              render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt`More actions`} />}
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => edit({ ...ref, kind: "rename" })}>{gt`Rename`}</MenuItem>
+              <MenuItem onClick={() => edit({ ...ref, kind: "scope" })}>{gt`Edit scope`}</MenuItem>
+              {threadId && !project.archivedAt && (
+                <MenuItem
+                  onClick={() =>
+                    settled
+                      ? void unsettle({ environmentId, input: { threadId, reason: "user" } })
+                      : void settle({ environmentId, input: { threadId } })
+                  }
+                >
+                  {settled ? gt`Un-settle thread` : gt`Settle thread`}
+                </MenuItem>
+              )}
+              {(!settled || project.archivedAt) && (
+                <MenuItem
+                  onClick={() =>
+                    void update({
+                      environmentId,
+                      input: { projectId: project.id, archived: !project.archivedAt },
+                    })
+                  }
+                >
+                  {project.archivedAt ? gt`Unarchive` : gt`Archive`}
+                </MenuItem>
+              )}
+              <MenuItem
+                variant="destructive"
+                onClick={() => void removeStaff()}
+              >{gt`Delete`}</MenuItem>
+            </MenuPopup>
+          </Menu>
         )}
       </div>
-      {canOperate && (
-        <Menu>
-          <MenuTrigger
-            render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt`More actions`} />}
-          >
-            <EllipsisIcon />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={() => edit({ ...ref, kind: "rename" })}>{gt`Rename`}</MenuItem>
-            <MenuItem onClick={() => edit({ ...ref, kind: "scope" })}>{gt`Edit scope`}</MenuItem>
-            <MenuItem
-              onClick={() =>
-                void update({
-                  environmentId,
-                  input: { projectId: project.id, archived: !project.archivedAt },
-                })
-              }
-            >
-              {project.archivedAt ? gt`Unarchive` : gt`Archive`}
-            </MenuItem>
-            <MenuItem
-              variant="destructive"
-              onClick={() => void removeStaff()}
-            >{gt`Delete`}</MenuItem>
-          </MenuPopup>
-        </Menu>
-      )}
-    </div>
+      {key && workerRows.get(key)}
+    </>
   );
 }

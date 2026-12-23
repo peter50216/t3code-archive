@@ -863,6 +863,13 @@ export interface OlderSettledThreadsListing {
   readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
 }
 
+interface StaffChatRow {
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId;
+  readonly focus: string | null;
+  readonly settled: number;
+}
+
 export interface ProjectionStoreV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -996,6 +1003,7 @@ export interface ProjectionStoreV2Shape {
     scratchRoots?: readonly [string, string],
     scopedProjectIds?: readonly ProjectId[],
   ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
+  readonly listStaffChats: () => Effect.Effect<ReadonlyArray<StaffChatRow>, ProjectionStoreV2Error>;
   readonly findProjectChat: (
     projectId: ProjectId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
@@ -14252,6 +14260,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
+    const listStaffChats = Effect.fn("ProjectionStore.listStaffChats")(function* () {
+      return yield* sql<StaffChatRow>`
+        SELECT t.project_id AS "projectId", t.thread_id AS "threadId",
+          json_extract(t.payload_json, '$.projectChat.focus') AS focus,
+          json_extract(t.payload_json, '$.settledAt') IS NOT NULL AS settled
+        FROM orchestration_v2_projection_threads t
+        WHERE t.project_id GLOB ${STAFF_PROJECT_ID_PREFIX + "*"} AND ${activeListedShellSql}
+          AND json_type(t.payload_json, '$.projectChat') = 'object'
+      `;
+    }, Effect.mapError(shellSnapshotReadError));
+
     const findProjectChat = Effect.fn("ProjectionStore.findProjectChat")(function* (
       projectId: ProjectId,
     ) {
@@ -14510,6 +14529,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND ${field("$.lineage.relationshipToParent")} IS NOT 'subagent'
           AND ${field("$.lineage.sideChat")} IS NOT 1
           AND ${field("$.lineage.workflowStep")} IS NOT 1
+          AND t.project_id NOT GLOB ${STAFF_PROJECT_ID_PREFIX + "*"}
           AND ${field("$.settledOverride")} = 'settled'
           ${projectIds === undefined ? sql`` : sql`AND t.project_id IN ${sql.in(projectIds)}`}
       `;
@@ -14631,6 +14651,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       countThreads: readOnReader(countThreads),
       projectChatRecords: readOnReader(projectChatRecords),
+      listStaffChats: readOnReader(listStaffChats),
       findProjectChat: readOnReader(findProjectChat),
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
