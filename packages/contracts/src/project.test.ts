@@ -3,7 +3,39 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 
-import { ProjectFaviconPath, ReceivedProjectIcon } from "./project.ts";
+import { ProjectId } from "./baseSchemas.ts";
+import {
+  CHIEF_PROJECT_ID,
+  ProjectCreateStaffInput,
+  ProjectUpdateStaffScopeInput,
+  staffProjectScope,
+  ProjectFaviconPath,
+  ReceivedProjectIcon,
+} from "./project.ts";
+
+const decodeCreateStaff = Schema.decodeEffect(ProjectCreateStaffInput);
+const decodeStaffScope = Schema.decodeEffect(ProjectUpdateStaffScopeInput);
+
+effectIt.effect(
+  "Staff scope defaults to none and an explicit all grant supersedes individual IDs",
+  () =>
+    Effect.gen(function* () {
+      const id = ProjectId.make("t3:staff:test");
+      for (const input of [{ title: "Research" }, { title: "Research", scopedProjectIds: [] }]) {
+        assert.deepEqual(staffProjectScope(id, yield* decodeCreateStaff(input)), {
+          allProjects: false,
+          scopedProjectIds: [],
+        });
+      }
+      const update = yield* decodeStaffScope({
+        projectId: id,
+        allProjects: true,
+        scopedProjectIds: ["project"],
+      });
+      assert.deepEqual(staffProjectScope(id, update), { allProjects: true, scopedProjectIds: [] });
+      assert.isTrue(staffProjectScope(CHIEF_PROJECT_ID, { allProjects: false }).allProjects);
+    }),
+);
 
 const decodeFaviconPath = Schema.decodeUnknownEffect(ProjectFaviconPath);
 

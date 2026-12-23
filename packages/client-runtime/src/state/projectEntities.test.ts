@@ -126,7 +126,10 @@ describe("project scratch identity", () => {
       });
       const next = registry.get(projects.projectsAtom);
 
-      expect(registry.get(projects.staffScopedProjectIdsAtom(ref))).toEqual([v2Project.id]);
+      expect(registry.get(projects.staffScopeAtom(ref))).toEqual({
+        allProjects: false,
+        scopedProjectIds: [v2Project.id],
+      });
       expect(next[0]?.isScratch).toBe(true);
       expect(next[0]).not.toBe(initial[0]);
       expect(next.slice(1)).toEqual(initial.slice(1));

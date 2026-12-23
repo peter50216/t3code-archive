@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -29,7 +30,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -63,6 +64,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import { environmentProjects } from "../state/projects";
+import { staffDialogAtom, StaffDialogHost, StaffScope } from "./StaffDialog";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
 import { projectStatuses } from "./chat/projectStatus";
 import Sidebar from "./Sidebar";
@@ -120,6 +122,61 @@ function project(id: string): Project {
     scripts: [],
   };
 }
+
+it("defaults Staff scope to no projects and saves either all or individual projects", async () => {
+  using stack = new DisposableStack();
+  const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  vi.mocked(useOrchestrationCommand).mockReturnValue(command);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  vi.mocked(useProjects).mockReturnValue([project("Docs")]);
+  stack.defer(() => {
+    vi.mocked(useOrchestrationCommand).mockReset();
+    vi.mocked(useEnvironmentScope).mockReset();
+    vi.mocked(useProjects).mockReset();
+  });
+  const ref = scopeProjectRef(EnvironmentId.make("local"), ProjectId.make("t3:staff:research"));
+  const scope = Atom.make({ allProjects: false, scopedProjectIds: [] as readonly ProjectId[] });
+  using _scope = vi.spyOn(environmentProjects, "staffScopeAtom").mockReturnValue(scope);
+  const registry = AtomRegistry.make();
+  stack.defer(() => registry.dispose());
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <style>{appCss}</style>
+      <StaffScope project={ref} canOperate />
+      <StaffDialogHost />
+    </RegistryContext>,
+  );
+  await expect.element(screen.getByText("No projects")).toBeVisible();
+  await act(() =>
+    registry.set(staffDialogAtom, { kind: "create", environmentId: ref.environmentId }),
+  );
+  const all = page.getByRole("checkbox", { name: "All projects" });
+  const docs = page.getByRole("checkbox", { name: "Docs" });
+  await expect.element(all).not.toBeChecked();
+  await expect.element(docs).not.toBeChecked();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await screen.getByRole("button", { name: "Edit scope" }).click();
+  await docs.click();
+  await all.click();
+  await expect.element(docs).toBeDisabled();
+  await expect.element(docs).not.toBeChecked();
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(command).toHaveBeenCalledWith({
+    environmentId: ref.environmentId,
+    input: { projectId: ref.projectId, allProjects: true, scopedProjectIds: [] },
+  });
+  await act(() => registry.set(scope, { allProjects: true, scopedProjectIds: [] }));
+  await expect.element(screen.getByText("All projects")).toBeVisible();
+  await screen.getByRole("button", { name: "Edit scope" }).click();
+  await expect.element(all).toBeChecked();
+  await all.click();
+  await docs.click();
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(command).toHaveBeenCalledWith({
+    environmentId: ref.environmentId,
+    input: { projectId: ref.projectId, allProjects: false, scopedProjectIds: ["Docs"] },
+  });
+});
 
 it("orders Staffs by status, reopens settled and legacy archived Staffs and opens actions on right-click", async () => {
   using stack = new DisposableStack();

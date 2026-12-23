@@ -41,7 +41,7 @@ export function StaffScope({
 }) {
   const gt = useGT();
   const edit = useAtomSet(staffDialogAtom);
-  const scope = useAtomValue(environmentProjects.staffScopedProjectIdsAtom(project));
+  const scope = useAtomValue(environmentProjects.staffScopeAtom(project));
   const projects = useAtomValue(
     environmentProjects.environmentProjectIndexAtom(project.environmentId),
   );
@@ -58,13 +58,15 @@ export function StaffScope({
         )}
       </div>
       <div className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
-        {scope.length === 0
+        {scope.allProjects
           ? gt`All projects`
-          : scope.map((id) => (
-              <Badge key={id} variant="secondary">
-                <span className="truncate">{projects.get(id)?.title ?? id}</span>
-              </Badge>
-            ))}
+          : scope.scopedProjectIds.length === 0
+            ? gt`No projects`
+            : scope.scopedProjectIds.map((id) => (
+                <Badge key={id} variant="secondary">
+                  <span className="truncate">{projects.get(id)?.title ?? id}</span>
+                </Badge>
+              ))}
       </div>
     </section>
   );
@@ -80,9 +82,10 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
   const { environmentId } = action;
   const project = useProject(action.kind === "create" ? null : action);
   const scope = useAtomValue(
-    action.kind === "scope" ? environmentProjects.staffScopedProjectIdsAtom(action) : emptyScope,
+    action.kind === "scope" ? environmentProjects.staffScopeAtom(action) : emptyScope,
   );
-  const [selected, setSelected] = useState(scope);
+  const [selected, setSelected] = useState(scope.scopedProjectIds);
+  const [allProjects, setAllProjects] = useState(scope.allProjects);
   const [title, setTitle] = useState(project?.title ?? "");
   const [busy, setBusy] = useState(false);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -101,7 +104,7 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
     if (action.kind === "create") {
       const result = await create({
         environmentId,
-        input: { title: title.trim(), scopedProjectIds: selected },
+        input: { title: title.trim(), allProjects, scopedProjectIds: selected },
       });
       setBusy(false);
       if (result._tag !== "Success") return;
@@ -121,7 +124,7 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
           })
         : await updateScope({
             environmentId,
-            input: { projectId: action.projectId, scopedProjectIds: selected },
+            input: { projectId: action.projectId, allProjects, scopedProjectIds: selected },
           });
     setBusy(false);
     if (result._tag === "Success") close();
@@ -161,11 +164,24 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
             {action.kind !== "rename" && (
               <fieldset>
                 <legend className="font-medium">{gt`Project scope`}</legend>
-                <p className="my-1 text-xs text-muted-foreground">{gt`Leave all projects unchecked to include every project in this environment.`}</p>
+                <label className="flex items-center gap-2 border-b py-2">
+                  <Checkbox
+                    checked={allProjects}
+                    onCheckedChange={(checked) => {
+                      setAllProjects(checked);
+                      if (checked) setSelected([]);
+                    }}
+                  />
+                  {gt`All projects`}
+                </label>
+                {!allProjects && !selected.length && (
+                  <p className="mt-2 text-xs text-muted-foreground">{gt`No projects`}</p>
+                )}
                 <div className="max-h-60 overflow-y-auto">
                   {choices.map((p) => (
                     <label key={p.id} className="flex items-center gap-2 py-1.5">
                       <Checkbox
+                        disabled={allProjects}
                         checked={selected.includes(p.id)}
                         onCheckedChange={(checked) =>
                           setSelected(
@@ -211,4 +227,7 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
     </Dialog>
   );
 }
-const emptyScope = Atom.make<readonly ScopedProjectRef["projectId"][]>([]);
+const emptyScope = Atom.make({
+  allProjects: false,
+  scopedProjectIds: [] as readonly ScopedProjectRef["projectId"][],
+});

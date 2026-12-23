@@ -1,3 +1,4 @@
+import { staffProjectScope } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { groupProjects, projectStatuses } from "~/components/chat/projectStatus";
@@ -66,7 +67,8 @@ function Dashboard() {
   const byProject = new Map<string, typeof threads>();
   for (const thread of threads) {
     const scope = thread.projectChat
-      ? scopes.get(thread.environmentId)?.[thread.projectId]?.scopedProjectIds
+      ? staffProjectScope(thread.projectId, scopes.get(thread.environmentId)?.[thread.projectId])
+          .scopedProjectIds
       : undefined;
     const key = projectKey(
       thread.environmentId,

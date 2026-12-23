@@ -69,7 +69,7 @@ const shared = {
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
   description:
-    "List projects, Chief and active Staffs. Check coordinator before delegation. Empty scopedProjectIds means all projects. includeArchived also lists settled and archived Staffs.",
+    "List projects, Chief and active Staffs. Check coordinator before delegation. Chief covers all projects. Staffs cover only scopedProjectIds (empty means none) unless allProjects is true. includeArchived also lists settled and archived Staffs.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     includeArchived: Schema.optional(Schema.Boolean),
@@ -106,7 +106,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 const StaffCreateTool = Tool.make("t3_staff_create", {
   ...shared,
   description:
-    "Create a local Staff and return its thread. Empty scopedProjectIds covers all projects. Send the assignment with t3_thread_send.",
+    "Create a local Staff and return its thread. Pass scopedProjectIds for specific projects. Omit or leave empty for general research (no projects). Set allProjects: true only for work across every project. It overrides the list. Send the assignment with t3_thread_send.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreateStaffInput.fields,

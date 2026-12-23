@@ -140,7 +140,7 @@ function ProjectChat({
   const [focused, setFocused] = useState<ThreadId>();
   const projects = useProjects();
   const project = scopeProjectRef(thread.environmentId, thread.projectId);
-  const scope = useAtomValue(environmentProjects.staffScopedProjectIdsAtom(project));
+  const scope = useAtomValue(environmentProjects.staffScopeAtom(project));
   const open = sheet ? sheetOpen : !collapsed;
   const setOpen = (value: boolean) => (sheet ? setSheetOpen(value) : setCollapsed(!value));
   const byChild = new Map<ThreadId, OrchestrationV2Subagent>();
@@ -196,7 +196,7 @@ function ProjectChat({
   const recent = useDestinationThreadShells(open || pins.length > 0)
     .filter(
       (item) =>
-        (item.projectId === thread.projectId || scope.includes(item.projectId)) &&
+        (item.projectId === thread.projectId || scope.scopedProjectIds.includes(item.projectId)) &&
         item.environmentId === thread.environmentId &&
         !item.projectChat &&
         !item.archivedAt &&

@@ -1315,6 +1315,7 @@ export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOver
 /** Project memory belongs to one project. Other absent settings inherit.
  * Provider overrides apply per instance. Model lists apply per role. */
 export const ProjectSettingsOverrides = Schema.Struct({
+  allProjects: Schema.optionalKey(Schema.Boolean),
   scopedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
   projectMemory: Schema.optionalKey(ProjectMemory),
   projectRoleModels: Schema.optionalKey(ProjectRoleModels),
@@ -1352,7 +1353,11 @@ export const ProjectSettingsOverrides = Schema.Struct({
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
 } satisfies Record<
-  ProjectScopedServerSettingKey | "providerInstances" | "projectMemory" | "scopedProjectIds",
+  | ProjectScopedServerSettingKey
+  | "providerInstances"
+  | "projectMemory"
+  | "scopedProjectIds"
+  | "allProjects",
   unknown
 >);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
