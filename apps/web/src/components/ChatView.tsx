@@ -101,6 +101,7 @@ import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
+  CHIEF_PROJECT_ID,
   isStaffProjectId,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -4268,7 +4269,11 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
               activeThreadTitle={
-                isStaff ? (activeProject?.title ?? activeThread.title) : activeThread.title
+                activeThread.projectId === CHIEF_PROJECT_ID
+                  ? gt`Chief`
+                  : isStaff
+                    ? (activeProject?.title ?? activeThread.title)
+                    : activeThread.title
               }
               isStaff={isStaff}
               isProjectChat={!!activeThreadShell?.projectChat}

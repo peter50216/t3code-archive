@@ -44,6 +44,7 @@ function RecentRows({ project, draftId, close }: Props & { close: () => void }) 
       (t) =>
         t.projectId === project.projectId &&
         t.environmentId === project.environmentId &&
+        !t.projectChat &&
         !t.archivedAt &&
         t.lineage.relationshipToParent !== "subagent" &&
         !t.delegatedFrom &&

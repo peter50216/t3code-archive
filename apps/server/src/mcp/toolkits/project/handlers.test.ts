@@ -4,6 +4,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  CHIEF_PROJECT_ID,
+  MessageId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -27,6 +29,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
+import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import {
   OrchestratorV2,
@@ -37,6 +41,7 @@ import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { ensureChief, migrateProjectChats } from "../../../project/Coordinators.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -90,6 +95,18 @@ const clientLaunchHarness = (input: {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-client-launch-",
     name: "mcp-project-handlers",
+    ...(input.projectChatPrimaryModel && {
+      adapterRegistry: ProviderAdapterRegistry.layerSingle(
+        McpToolkitSupport.makeScriptedProviderAdapter({
+          instanceId: input.projectChatPrimaryModel.instanceId,
+          driver: ProviderDriverKind.make("codex"),
+          model: input.projectChatPrimaryModel.model,
+          cwd: workspaceRoot,
+          capabilities: CodexProviderCapabilities,
+          turns: [],
+        }),
+      ),
+    }),
     environmentDescriptor: {
       environmentId,
       label: "Test",
@@ -1285,180 +1302,247 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
   ),
 );
 
-it.effect("concurrent requests create one empty project chat and replace it after archive", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const primary = { instanceId: ProviderInstanceId.make("codex"), model: "chat-model" };
-      const { call, projectId, built } = yield* clientLaunchHarness({
-        runtimeModeCeiling: "auto",
-        defaultRuntimeMode: "full-access",
-        projectChatPrimaryModel: primary,
-        providers: [
-          {
-            instanceId: primary.instanceId,
-            driver: ProviderDriverKind.make("codex"),
-            enabled: true,
-            installed: true,
-            status: "ready",
-            version: null,
-            auth: { status: "authenticated" },
-            checkedAt: "2026-01-01T00:00:00Z",
-            models: [
-              { slug: primary.model, name: primary.model, isCustom: false, capabilities: null },
-            ],
-            slashCommands: [],
-            skills: [],
-          },
-        ],
-        launched: [],
-      });
-      const orchestrator = yield* OrchestratorV2.pipe(Effect.provideContext(built));
-      const generic = yield* orchestrator
-        .dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("generic"),
-          threadId: ThreadId.make("generic"),
-          projectId,
-          title: "Generic",
+it.effect(
+  "migrates a live project chat once and resolves concurrent Staff and Chief requests",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const primary = { instanceId: ProviderInstanceId.make("codex"), model: "chat-model" };
+        const { call, projectId, built } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          defaultRuntimeMode: "full-access",
+          projectChatPrimaryModel: primary,
+          providers: [
+            {
+              instanceId: primary.instanceId,
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              installed: true,
+              status: "ready",
+              version: null,
+              auth: { status: "authenticated" },
+              checkedAt: "2026-01-01T00:00:00Z",
+              models: [
+                { slug: primary.model, name: primary.model, isCustom: false, capabilities: null },
+              ],
+              slashCommands: [],
+              skills: [],
+            },
+          ],
+          launched: [],
+        });
+        const orchestrator = yield* OrchestratorV2.pipe(Effect.provideContext(built));
+        const generic = yield* orchestrator
+          .dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("generic"),
+            threadId: ThreadId.make("generic"),
+            projectId,
+            title: "Generic",
+            modelSelection: primary,
+            runtimeMode: "auto",
+            interactionMode: "default",
+            worktreePath: null,
+            branch: null,
+            createdBy: "agent",
+            creationSource: "mcp",
+            projectChat: {},
+          })
+          .pipe(Effect.flip);
+        expect(generic._tag).toBe("OrchestratorDispatchError");
+        const ensure = Effect.gen(function* () {
+          const result = (yield* call("t3_project_chat_ensure", { projectId })).at(-1)!.result;
+          if (!("created" in result)) return yield* Effect.fail(result);
+          return result;
+        });
+        const legacy = yield* orchestrator
+          .ensureProjectChat({
+            projectId,
+            commandId: CommandId.make("legacy"),
+            runtimeMode: "auto",
+            interactionMode: "default",
+          })
+          .pipe(Effect.provideContext(built));
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          threadId: legacy.threadId,
+          commandId: CommandId.make("set-focus"),
+          projectChat: { focus: "Prepare the release" },
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId: legacy.threadId,
+          commandId: CommandId.make("start-release"),
+          messageId: MessageId.make("release"),
+          text: "Prepare the release",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const run = (yield* orchestrator.getThreadProjection(legacy.threadId)).runs[0]!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("delegate-release"),
+          parentThreadId: legacy.threadId,
+          parentRunId: run.id,
+          parentNodeId: run.rootNodeId!,
+          task: "Check the release notes",
+          completionWake: "always",
           modelSelection: primary,
           runtimeMode: "auto",
           interactionMode: "default",
-          worktreePath: null,
-          branch: null,
           createdBy: "agent",
           creationSource: "mcp",
-          projectChat: {},
-        })
-        .pipe(Effect.flip);
-      expect(generic._tag).toBe("OrchestratorDispatchError");
-      const ensure = Effect.gen(function* () {
-        const result = (yield* call("t3_project_chat_ensure", { projectId })).at(-1)!.result;
-        if (!("created" in result)) return yield* Effect.fail(result);
-        return result;
-      });
-      const results = yield* Effect.all([ensure, ensure, ensure], { concurrency: "unbounded" });
-      const first = results.find((result) => result.created)!;
-      expect(first).toMatchObject({
-        projectId,
-        created: true,
-        link: expect.stringContaining(first.threadId),
-      });
-      expect(results.filter((result) => !result.created)).toEqual(
-        Array.from({ length: 2 }, () => ({ ...first, created: false })),
-      );
-      expect(yield* ensure).toEqual({ ...first, created: false });
-      const projection = yield* orchestrator.getThreadProjection(first.threadId);
-      expect(projection.thread).toMatchObject({
-        projectId,
-        projectChat: {},
-        createdBy: "agent",
-        creationSource: "mcp",
-        modelSelection: primary,
-        runtimeMode: "auto",
-        interactionMode: "default",
-        worktreePath: null,
-      });
-      expect(projection.runs).toEqual([]);
-      expect(projection.messages).toEqual([]);
-      yield* orchestrator.dispatch({
-        type: "thread.archive",
-        commandId: CommandId.make("archive"),
-        threadId: first.threadId,
-      });
-      const replacement = yield* ensure;
-      expect(replacement.created).toBe(true);
-      expect(replacement.threadId).not.toBe(first.threadId);
-      yield* orchestrator.dispatch({
-        type: "thread.metadata.update",
-        threadId: replacement.threadId,
-        commandId: CommandId.make("set-focus"),
-        projectChat: { focus: "Prepare the release" },
-      });
-      const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-        Effect.provideContext(built),
-      );
-      const staff = {
-        projectId: yield* folders.createStaffProject({
-          title: "Release",
-          scopedProjectIds: [projectId],
-        }),
-      };
-      const ensureStaff = () => call("t3_project_chat_ensure", staff);
-      const chats = yield* Effect.all([ensureStaff(), ensureStaff()], { concurrency: "unbounded" });
-      const resultsStaff = chats.map((chat) => chat.at(-1)!.result);
-      expect(resultsStaff).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ ...staff, created: true }),
-          expect.objectContaining({ ...staff, created: false }),
-        ]),
-      );
-      const created = resultsStaff.find((result) => "created" in result && result.created);
-      if (!created || !("threadId" in created)) return yield* Effect.die("Missing Staff chat");
-      const { thread } = yield* orchestrator.getThreadProjection(created.threadId);
-      yield* orchestrator.dispatch({
-        type: "thread.metadata.update",
-        threadId: thread.id,
-        commandId: CommandId.make("staff-focus"),
-        projectChat: { focus: "Coordinate releases" },
-      });
-      const discover = Effect.fn(function* (includeArchived = false) {
-        const result = (yield* call("t3_project_list", { includeArchived })).at(-1)!.result;
-        if (!("projects" in result)) return yield* Effect.die(result);
-        return result.projects.find((entry) => entry.id === staff.projectId);
-      });
-      expect(yield* discover()).toMatchObject({
-        title: "Release",
-        projectChatThreadId: thread.id,
-        projectFocus: "Coordinate releases",
-        scopedProjectIds: [projectId],
-        settled: false,
-      });
-      yield* orchestrator.dispatch({
-        type: "thread.settle",
-        commandId: CommandId.make("settle-staff"),
-        threadId: thread.id,
-      });
-      expect(yield* discover()).toBeUndefined();
-      expect(yield* discover(true)).toMatchObject({ settled: true });
-      yield* orchestrator.dispatch({
-        type: "thread.unsettle",
-        commandId: CommandId.make("reopen-staff"),
-        threadId: thread.id,
-        reason: "user",
-      });
-      expect(yield* discover()).toMatchObject({ projectChatThreadId: thread.id, settled: false });
-      yield* folders.createStaffProject({ title: "Planning" });
-      yield* folders.ensureScratchProject;
-      const scratch = Option.getOrThrow(yield* folders.scratchRoot);
-      const store = yield* ProjectionStore.ProjectionStoreV2.pipe(Effect.provideContext(built));
-      const records = yield* store.projectChatRecords(thread, { ordinal: 1 }, null, [
-        scratch,
-        scratch,
-      ]);
-      expect(records.projects).toEqual([
-        {
+        });
+        const before = yield* orchestrator.getThreadProjection(legacy.threadId);
+        expect(before.subagents).toHaveLength(1);
+        expect(before.messages).toHaveLength(1);
+        yield* call("t3_project_update", {
           projectId,
-          name: "client-target",
-          workspaceRoot: "/projects/client-target",
-          projectChatThreadId: replacement.threadId,
-          projectFocus: "Prepare the release",
-          activeWork: 0,
-          pendingQuestions: 0,
-        },
-      ]);
-      const scoped = (ids: readonly ProjectId[]) =>
-        store.projectChatRecords(thread, { ordinal: 1 }, null, [scratch, scratch], ids);
-      expect((yield* scoped([staff.projectId, ProjectId.make("missing")])).projects).toEqual([]);
-      expect((yield* scoped([projectId])).projects).toEqual(records.projects);
-      const missing = yield* call("t3_project_chat_ensure", {
-        projectId: ProjectId.make("missing"),
-      });
-      expect(missing.at(-1)?.result).toMatchObject({
-        code: "invalid_request",
-        message: "The project was not found.",
-      });
-    }),
-  ),
+          projectMemory: { type: "addLink", label: "Notes", url: "https://example.org/notes" },
+        });
+        const memory = yield* readProjectMemory(
+          (yield* call("t3_project_update", {
+            projectId,
+            projectMemory: {
+              type: "addDecision",
+              decision: "Keep the link",
+              rationale: "Continuity",
+            },
+          })).at(-1)?.result,
+        );
+        const migrate = migrateProjectChats().pipe(Effect.provideContext(built));
+        yield* migrate;
+        yield* migrate;
+        const results = yield* Effect.all([ensure, ensure, ensure], { concurrency: "unbounded" });
+        const migratedId = results[0].projectId;
+        expect(migratedId).toMatch(/^t3:staff:/);
+        for (const result of results)
+          expect(result).toMatchObject({
+            projectId: migratedId,
+            created: false,
+            threadId: legacy.threadId,
+            link: expect.stringContaining(legacy.threadId),
+          });
+        const after = yield* orchestrator.getThreadProjection(legacy.threadId);
+        expect(after.thread).toMatchObject({
+          projectId: migratedId,
+          title: "client-target",
+          projectChat: before.thread.projectChat,
+        });
+        expect(after.messages).toEqual(before.messages);
+        expect(after.runs).toEqual(before.runs);
+        expect(after.subagents).toEqual(before.subagents);
+        const child = yield* orchestrator.getThreadProjection(before.subagents[0]!.childThreadId!);
+        expect(child.thread.projectId).toBe(projectId);
+        expect(child.thread.lineage.parentThreadId).toBe(legacy.threadId);
+        expect(
+          (yield* call("t3_project_read", { projectId: migratedId })).at(-1)?.result,
+        ).toMatchObject(memory);
+        const chief = ensureChief().pipe(Effect.provideContext(built));
+        const chiefs = yield* Effect.all([chief, chief], { concurrency: "unbounded" });
+        expect(chiefs[0].threadId).toBe(chiefs[1].threadId);
+        expect(chiefs.filter((item) => item.created)).toHaveLength(1);
+        expect((yield* orchestrator.getThreadProjection(chiefs[0].threadId)).thread).toMatchObject({
+          projectId: CHIEF_PROJECT_ID,
+          title: "Chief",
+        });
+        const newStaff = (yield* call("t3_staff_create", {
+          title: "Research",
+          scopedProjectIds: [projectId],
+        })).at(-1)?.result;
+        expect(newStaff).toMatchObject({
+          projectId: expect.stringMatching(/^t3:staff:/),
+          link: expect.stringContaining("t3-thread://"),
+        });
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+          Effect.provideContext(built),
+        );
+        const staff = {
+          projectId: yield* folders.createStaffProject({
+            title: "Release",
+            scopedProjectIds: [projectId],
+          }),
+        };
+        const ensureStaff = () => call("t3_project_chat_ensure", staff);
+        const chats = yield* Effect.all([ensureStaff(), ensureStaff()], {
+          concurrency: "unbounded",
+        });
+        const resultsStaff = chats.map((chat) => chat.at(-1)!.result);
+        expect(resultsStaff).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ ...staff, created: true }),
+            expect.objectContaining({ ...staff, created: false }),
+          ]),
+        );
+        const created = resultsStaff.find((result) => "created" in result && result.created);
+        if (!created || !("threadId" in created)) return yield* Effect.die("Missing Staff chat");
+        const { thread } = yield* orchestrator.getThreadProjection(created.threadId);
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          threadId: thread.id,
+          commandId: CommandId.make("staff-focus"),
+          projectChat: { focus: "Coordinate releases" },
+        });
+        const discover = Effect.fn(function* (includeArchived = false) {
+          const result = (yield* call("t3_project_list", { includeArchived })).at(-1)!.result;
+          if (!("projects" in result)) return yield* Effect.die(result);
+          return result.projects.find((entry) => entry.id === staff.projectId);
+        });
+        expect(yield* discover()).toMatchObject({
+          title: "Release",
+          projectChatThreadId: thread.id,
+          projectFocus: "Coordinate releases",
+          scopedProjectIds: [projectId],
+          settled: false,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make("settle-staff"),
+          threadId: thread.id,
+        });
+        expect(yield* discover()).toBeUndefined();
+        expect(yield* discover(true)).toMatchObject({ settled: true });
+        yield* orchestrator.dispatch({
+          type: "thread.unsettle",
+          commandId: CommandId.make("reopen-staff"),
+          threadId: thread.id,
+          reason: "user",
+        });
+        expect(yield* discover()).toMatchObject({ projectChatThreadId: thread.id, settled: false });
+        yield* folders.createStaffProject({ title: "Planning" });
+        yield* folders.ensureScratchProject;
+        const scratch = Option.getOrThrow(yield* folders.scratchRoot);
+        const store = yield* ProjectionStore.ProjectionStoreV2.pipe(Effect.provideContext(built));
+        const records = yield* store.projectChatRecords(thread, { ordinal: 1 }, null, [
+          scratch,
+          scratch,
+        ]);
+        expect(records.projects).toEqual([
+          {
+            projectId,
+            name: "client-target",
+            workspaceRoot: "/projects/client-target",
+            projectChatThreadId: null,
+            projectFocus: null,
+            activeWork: 1,
+            pendingQuestions: 0,
+          },
+        ]);
+        const scoped = (ids: readonly ProjectId[]) =>
+          store.projectChatRecords(thread, { ordinal: 1 }, null, [scratch, scratch], ids);
+        expect((yield* scoped([staff.projectId, ProjectId.make("missing")])).projects).toEqual([]);
+        expect((yield* scoped([projectId])).projects).toEqual(records.projects);
+        const missing = yield* call("t3_project_chat_ensure", {
+          projectId: ProjectId.make("missing"),
+        });
+        expect(missing.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: "The project was not found.",
+        });
+      }),
+    ),
 );
 
 it.effect.each([
@@ -1470,6 +1554,11 @@ it.effect.each([
       const { call, projectId } = yield* clientLaunchHarness({ ...caller, launched: [] });
       const result = yield* call("t3_project_chat_ensure", { projectId });
       expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+      const create = yield* call("t3_staff_create", {
+        title: "Research",
+        scopedProjectIds: [projectId],
+      });
+      expect(create.at(-1)?.result).toMatchObject({ code: "capability_denied" });
     }),
   ),
 );

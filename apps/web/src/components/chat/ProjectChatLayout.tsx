@@ -1,4 +1,6 @@
-import { isStaffProjectId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentProjects } from "~/state/projects";
+import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
 import { StaffScope } from "../StaffDialog";
 import { ProjectMemorySections } from "./ProjectMemorySections";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
@@ -39,7 +41,6 @@ import { useDestinationThreadShells, useProjects } from "~/state/entities";
 import { childThreadRequestsAtom, threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { useAtomValue } from "@effect/atom-react";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { childDockId } from "./ChildThreadApprovals";
 import { Button } from "../ui/button";
@@ -139,6 +140,7 @@ function ProjectChat({
   const [focused, setFocused] = useState<ThreadId>();
   const projects = useProjects();
   const project = scopeProjectRef(thread.environmentId, thread.projectId);
+  const scope = useAtomValue(environmentProjects.staffScopedProjectIdsAtom(project));
   const open = sheet ? sheetOpen : !collapsed;
   const setOpen = (value: boolean) => (sheet ? setSheetOpen(value) : setCollapsed(!value));
   const byChild = new Map<ThreadId, OrchestrationV2Subagent>();
@@ -194,7 +196,7 @@ function ProjectChat({
   const recent = useDestinationThreadShells(open || pins.length > 0)
     .filter(
       (item) =>
-        item.projectId === thread.projectId &&
+        (item.projectId === thread.projectId || scope.includes(item.projectId)) &&
         item.environmentId === thread.environmentId &&
         !item.projectChat &&
         !item.archivedAt &&
@@ -259,7 +261,7 @@ function ProjectChat({
       ? gt`Unpin`
       : pins.length >= 4
         ? gt`Unpin a thread first`
-        : gt`Pin to project chat`;
+        : gt`Pin to coordinator`;
     return (
       <Button
         size={sheet ? "icon" : "icon-xs"}
@@ -423,8 +425,8 @@ function ProjectChat({
           <Button
             size={sheet ? "icon" : "icon-sm"}
             variant="ghost-muted"
-            aria-label={gt`Project chat settings`}
-            title={gt`Project chat settings`}
+            aria-label={gt`Coordinator settings`}
+            title={gt`Coordinator settings`}
             onClick={() => setEditing(true)}
           >
             <Settings2Icon />
@@ -440,7 +442,7 @@ function ProjectChat({
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
-        {isStaffProjectId(thread.projectId) && (
+        {isStaffProjectId(thread.projectId) && thread.projectId !== CHIEF_PROJECT_ID && (
           <StaffScope project={project} canOperate={canOperate} />
         )}
         {questionCount > 0 && (
@@ -659,7 +661,7 @@ function ProjectChat({
             className="h-[min(85dvh,44rem)] [@media(max-height:32rem)]:h-dvh"
             showCloseButton={false}
           >
-            <DialogTitle className="sr-only">{gt`Project chat`}</DialogTitle>
+            <DialogTitle className="sr-only">{gt`Coordinator`}</DialogTitle>
             {panel}
           </DialogPopup>
         </Dialog>
@@ -667,7 +669,7 @@ function ProjectChat({
         open && (
           <aside
             className="min-h-0 w-80 shrink-0 border-l bg-muted/20"
-            aria-label={gt`Project chat`}
+            aria-label={gt`Coordinator`}
           >
             {panel}
           </aside>

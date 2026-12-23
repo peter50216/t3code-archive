@@ -1,4 +1,4 @@
-import { isStaffProjectId } from "@t3tools/contracts";
+import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import { projectChatNote } from "./projectChat.ts";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
@@ -2137,22 +2137,25 @@ export const layer: Layer.Layer<
       const projectContext = needsProjectContext
         ? projectChatNote(
             projectChat,
-            yield* projectionStore.projectChatRecords(
-              projection.thread,
-              run,
-              run.freshContext || previous == null
-                ? null
-                : DateTime.formatIso(previous.requestedAt),
-              staff
-                ? [
-                    scratchRoot,
-                    yield* fileSystem
-                      .realPath(scratchRoot)
-                      .pipe(Effect.orElseSucceed(() => scratchRoot)),
-                  ]
-                : undefined,
-              overrides?.scopedProjectIds,
-            ),
+            {
+              chief: projection.thread.projectId === CHIEF_PROJECT_ID,
+              ...(yield* projectionStore.projectChatRecords(
+                projection.thread,
+                run,
+                run.freshContext || previous == null
+                  ? null
+                  : DateTime.formatIso(previous.requestedAt),
+                staff
+                  ? [
+                      scratchRoot,
+                      yield* fileSystem
+                        .realPath(scratchRoot)
+                        .pipe(Effect.orElseSucceed(() => scratchRoot)),
+                    ]
+                  : undefined,
+                overrides?.scopedProjectIds,
+              )),
+            },
             yield* DateTime.now,
             overrides?.projectMemory,
           )

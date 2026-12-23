@@ -286,7 +286,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
-import { SidebarProjects, SidebarTabs, useProjectChatGroups } from "./sidebar/SidebarProjects";
+import { SidebarProjects, SidebarTabs, useCoordinatorStatuses } from "./sidebar/SidebarProjects";
 import { isBlockingWorker } from "./chat/workerRequest.logic";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -1709,15 +1709,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const { groups: projectChatGroups, statuses: projectStatuses } = useProjectChatGroups(
-    projectsTab,
-    projectChats,
-    allThreads,
-    projectDisplayNameByKey,
-  );
+  const projectStatuses = useCoordinatorStatuses(projectsTab, allThreads);
   const navigationRows = projectsTab ? projectChats : threadByKey;
   const orderedRowKeys = projectsTab
-    ? projectChatGroups.flatMap(({ rows }) => rows.map(({ key }) => key))
+    ? [...projectChats.keys()]
     : [...draftIdByRowKey.keys(), ...orderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = projectsTab
@@ -3941,12 +3936,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ))}
           {projectsTab && (
             <SidebarProjects
-              groups={projectChatGroups}
-              workerRows={workerRows}
-              environments={environmentLabelById}
-              activeKey={activeProjectChatKey}
+              groups={scopeGroups}
+              start={startThreadInProjectFolder}
               dashboard={dashboard}
-              navigate={navigateToThread}
               blocking={
                 allThreads.filter((t) => !t.archivedAt && isBlockingWorker(t.source)).length
               }

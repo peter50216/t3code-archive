@@ -1,3 +1,4 @@
+import { CHIEF_PROJECT_ID } from "@t3tools/contracts";
 // oxlint-disable effecttsgo/global-date -- list rows read the wall clock for labels and snooze menus.
 import {
   threadGroupRows,
@@ -1424,19 +1425,29 @@ export function buildThreadListItems(input: {
       });
     }
   };
+  const coordinators = orderedActive.filter((thread) => thread.projectChat);
+  if (coordinators.length) {
+    coordinators.sort(
+      (a, b) => Number(b.projectId === CHIEF_PROJECT_ID) - Number(a.projectId === CHIEF_PROJECT_ID),
+    );
+    push("active", coordinators, { variant: "card", snoozed: false, pinned: false });
+  }
+  const ordinary = coordinators.length
+    ? orderedActive.filter((thread) => !thread.projectChat)
+    : orderedActive;
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
   let folders: ThreadListProjectFolder[] | null = null;
   if (projectFolders !== null) {
     const built = buildProjectFolderSections({
       projectFolders,
-      activeThreads: orderedActive,
+      activeThreads: ordinary,
       startIndex: items.length,
       selectedThreadKey,
     });
     folders = built.folders;
     push("active", built.visibleThreads, { variant: "folder", snoozed: false, pinned: false });
   } else {
-    push("active", orderedActive, { variant: "card", snoozed: false, pinned: false });
+    push("active", ordinary, { variant: "card", snoozed: false, pinned: false });
   }
   const workingShelfHeaderIndex = shelves.workingCount > 0 ? items.length : null;
   push(

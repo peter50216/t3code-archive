@@ -1,9 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  scopeProjectRef,
-  scopeThreadRef,
-  scopedThreadKey,
-} from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { groupProjects, projectStatuses } from "~/components/chat/projectStatus";
 import { ProjectStatusBadge, useProjectStatusLabels } from "~/components/chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
@@ -12,7 +8,6 @@ import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { MessageCircleQuestionIcon, SearchIcon, XIcon } from "lucide-react";
-import { ProjectChatEntry } from "~/components/chat/ProjectChatEntry";
 import { isBlockingWorker } from "~/components/chat/workerRequest.logic";
 import { WorkerRequest } from "~/components/chat/WorkerRequest";
 import { groupOpenQuestions } from "~/components/questions/questions.logic";
@@ -24,7 +19,11 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { rememberDashboardTab } from "~/hooks/useSidebarProjectsTab";
 import { useQuietThreadShells, useProjects } from "~/state/entities";
-import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "~/state/environments";
+import {
+  useConnectedEnvironmentIds,
+  useEnvironmentIdentities,
+  useEnvironments,
+} from "~/state/environments";
 
 export const Route = createFileRoute("/_chat/dashboard")({
   component: Dashboard,
@@ -58,9 +57,21 @@ function Dashboard() {
     const key = projectKey(worker.environmentId, worker.projectId);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  const scopes = new Map(
+    useEnvironments().environments.map((environment) => [
+      environment.environmentId,
+      environment.serverConfig?.settings.projectSettingsOverrides,
+    ]),
+  );
   const byProject = new Map<string, typeof threads>();
   for (const thread of threads) {
-    const key = projectKey(thread.environmentId, thread.projectId);
+    const scope = thread.projectChat
+      ? scopes.get(thread.environmentId)?.[thread.projectId]?.scopedProjectIds
+      : undefined;
+    const key = projectKey(
+      thread.environmentId,
+      scope?.length === 1 ? scope[0]! : thread.projectId,
+    );
     const rows = byProject.get(key);
     if (rows) rows.push(thread);
     else byProject.set(key, [thread]);
@@ -68,7 +79,7 @@ function Dashboard() {
   const cards = projects.map((project) => {
     const key = projectKey(project.environmentId, project.id);
     const rows = byProject.get(key) ?? [];
-    const chat = rows.find((t) => t.projectChat);
+    const chat = rows.find((t) => t.projectChat && !t.settledAt);
     const decisions = counts.get(key) ?? 0;
     const status = chat
       ? statuses.get(scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id)))
@@ -83,7 +94,7 @@ function Dashboard() {
   });
   const gt = useGT();
   const statusLabels = useProjectStatusLabels();
-  const noChat = gt`No project chat yet`;
+  const noChat = gt`No activity`;
   const [query, setQuery] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   function clearSearch() {
@@ -253,12 +264,6 @@ function Dashboard() {
                       )}
                       <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         {status ? <ProjectStatusBadge status={status} /> : noChat}
-                      </div>
-                      <div>
-                        <ProjectChatEntry
-                          project={scopeProjectRef(project.environmentId, project.id)}
-                          chatId={chat?.id ?? null}
-                        />
                       </div>
                     </article>
                   ))}

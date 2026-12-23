@@ -7,6 +7,7 @@ import {
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { shellSnapshotSequence } from "@t3tools/client-runtime/state/shell";
+import { CHIEF_PROJECT_ID } from "@t3tools/contracts";
 import type { EnvironmentId, OrchestrationProjectShell, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -44,6 +45,7 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
   const edit = useAtomSet(staffDialogAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const [archived, setArchived] = useState(false);
+  const chief = useAtomValue(environmentProjects.chiefProjectAtom(props.environmentId));
   const projects = useAtomValue(environmentProjects.staffProjectsAtom(props.environmentId));
   const settled = new Set(
     Array.from(props.chats.values())
@@ -52,9 +54,10 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
   );
   const inactive = (project: OrchestrationProjectShell) =>
     project.archivedAt || settled.has(project.id);
-  if (!props.canOperate && !projects.length) return null;
+  if (!props.canOperate && !projects.length && !chief) return null;
   return (
     <section className="mb-2 border-b border-sidebar-border pb-2">
+      {chief && <StaffRow {...props} project={chief} />}
       <div className="flex items-center gap-1 pl-2">
         <h2 className="flex-1 truncate text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">{gt`Staffs`}</h2>
         {label && <span className="max-w-24 truncate text-xs text-muted-foreground">{label}</span>}
@@ -154,7 +157,7 @@ function StaffRow({
     <>
       <MessagesSquareIcon />
       <span className="min-w-0 flex-1 truncate" dir="auto">
-        {project.title}
+        {project.id === CHIEF_PROJECT_ID ? gt`Chief` : project.title}
       </span>
       {status && <ProjectStatusBadge status={status} />}
     </>
@@ -168,14 +171,14 @@ function StaffRow({
               {name}
             </SidebarMenuButton>
           ) : canOperate && !project.archivedAt ? (
-            <StartProjectChat project={ref} draftId={undefined} navigateToThread={navigate}>
+            <StartProjectChat project={ref} navigateToThread={navigate}>
               {name}
             </StartProjectChat>
           ) : (
             <SidebarMenuButton disabled>{name}</SidebarMenuButton>
           )}
         </div>
-        {canOperate && (
+        {canOperate && project.id !== CHIEF_PROJECT_ID && (
           <Menu>
             <MenuTrigger
               render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt`More actions`} />}

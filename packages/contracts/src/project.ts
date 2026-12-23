@@ -21,6 +21,7 @@ import {
 } from "./baseSchemas.ts";
 
 export const STAFF_PROJECT_ID_PREFIX = "t3:staff:";
+export const CHIEF_PROJECT_ID = ProjectId.make(STAFF_PROJECT_ID_PREFIX + "chief");
 export const isStaffProjectId = (projectId: string) =>
   projectId.startsWith(STAFF_PROJECT_ID_PREFIX);
 
@@ -226,6 +227,7 @@ export type Project = typeof Project.Type;
 
 export const ListedProject = Schema.Struct({
   ...Project.fields,
+  coordinator: Schema.optionalKey(Schema.Literals(["chief", "staff"])),
   projectChatThreadId: Schema.optionalKey(ThreadId),
   projectFocus: Schema.optionalKey(Schema.String),
   scopedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),

@@ -5,7 +5,7 @@ import {
   selectProjectChatModel,
 } from "@t3tools/shared/usageLimits";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
-import { isStaffProjectId } from "@t3tools/contracts";
+import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
 import { projectChatHandoff } from "./projectChat.ts";
 import { graphemePrefix, graphemeSegmenter } from "@t3tools/shared/graphemes";
 
@@ -541,6 +541,12 @@ export interface OrchestratorV2Shape {
     OrchestrationV2ThreadProjection["thread"]["projectChat"],
     ProjectionStoreV2Error
   >;
+  readonly adoptProjectChat: (input: {
+    readonly threadId: ThreadId;
+    readonly sourceProjectId: ProjectId;
+    readonly projectId: ProjectId;
+    readonly title: string;
+  }) => Effect.Effect<void, OrchestratorProjectionError>;
   readonly ensureProjectChat: (input: {
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
@@ -5544,6 +5550,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    if (
+      thread.projectId === CHIEF_PROJECT_ID &&
+      thread.projectChat &&
+      (command.type === "thread.settle" ||
+        command.type === "thread.workspace.move" ||
+        (command.type === "thread.metadata.update" && command.projectChat === null))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Chief stays active in this environment.",
       });
     }
     if (
@@ -11956,6 +11975,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause: `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
+        });
+      }
+
+      if (
+        parentProjection.thread.projectId === CHIEF_PROJECT_ID &&
+        (!command.targetProjectId ||
+          isStaffProjectId(command.targetProjectId) ||
+          command.completionWake === "settled_only")
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "Send work to a Staff. For a lightweight task, use async delegate_task with an explicit project target.",
         });
       }
 
@@ -19679,6 +19712,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
               ),
             );
+          if (projection.thread.projectId === CHIEF_PROJECT_ID && projection.thread.projectChat)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "Chief stays active in this environment.",
+            });
           return yield* mapDispatchError(command)(
             planThreadDeletion({
               command: deletion,
@@ -21700,6 +21739,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatch: dispatchWithReceipt,
     projectChatSettings,
     failoverProjectRun,
+    adoptProjectChat: Effect.fn("Orchestrator.adoptProjectChat")(function* ({
+      threadId,
+      sourceProjectId,
+      projectId,
+      title,
+    }) {
+      yield* threadDispatch.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const { thread } = yield* projectionStore.getThreadRecords(threadId, []);
+          if (!thread.projectChat || thread.projectId !== sourceProjectId) return;
+          yield* writeSystemEvents([
+            {
+              type: "thread.metadata-updated",
+              threadId,
+              providerInstanceId: thread.providerInstanceId,
+              occurredAt: yield* DateTime.now,
+              payload: { ...thread, projectId, title },
+            },
+          ]);
+        }).pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
+      );
+    }),
     ensureProjectChat: Effect.fn("Orchestrator.ensureProjectChat")(function* (input) {
       const { projectId, commandId } = input;
       const create = { type: "thread.create", commandId } as const;

@@ -43,7 +43,7 @@ export function ProjectChatUsage({
             {row(gt`Prompt bytes`, prepared.prompt)}
             {row(gt`Turn notes in bytes`, prepared.turnNotes)}
             {prepared.projectChat !== undefined &&
-              row(gt`Project chat bytes in notes`, prepared.projectChat)}
+              row(gt`Coordinator bytes in notes`, prepared.projectChat)}
           </>
         )}
       </dl>

@@ -1,6 +1,7 @@
 import { applyProjectMemoryMutation } from "@t3tools/shared/projectSettings";
 import { ProjectMemory, ProjectModelRole } from "@t3tools/contracts";
 import {
+  CHIEF_PROJECT_ID,
   isStaffProjectId,
   CommandId,
   isListedThreadLineage,
@@ -779,6 +780,13 @@ export const make = Effect.gen(function* () {
           projectId: input.projectId,
           detail: "Only a Staff can have a project scope.",
         });
+      if (
+        input.projectId === CHIEF_PROJECT_ID &&
+        (input.scopedProjectIds !== undefined ||
+          input.title !== undefined ||
+          input.archived !== undefined)
+      )
+        return yield* staffProtected(input.projectId);
       const previousRoot = existing.value.workspaceRoot;
       if (input.workspaceRoot !== undefined && input.workspaceRoot !== previousRoot) {
         yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
@@ -1050,6 +1058,7 @@ export const make = Effect.gen(function* () {
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
       const { projectId } = input;
+      if (projectId === CHIEF_PROJECT_ID) return yield* staffProtected(projectId);
       // Read deleted rows so retries replay receipts and other command ids fail as not found.
       const existing = yield* readRow(projectId, { includeDeleted: true });
       if (Option.isNone(existing)) {
@@ -1154,6 +1163,8 @@ export const make = Effect.gen(function* () {
             const chat = staff.get(row.projectId);
             return Effect.succeed({
               ...toProject(row, null),
+              coordinator:
+                row.projectId === CHIEF_PROJECT_ID ? ("chief" as const) : ("staff" as const),
               settled: !!chat?.settled,
               ...(chat && { projectChatThreadId: chat.threadId }),
               ...(chat?.focus && { projectFocus: chat.focus }),

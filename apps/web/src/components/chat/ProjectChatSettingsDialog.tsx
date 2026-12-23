@@ -106,7 +106,7 @@ export function ProjectChatSettingsDialog({
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{gt`Project chat settings`}</DialogTitle>
+          <DialogTitle>{gt`Coordinator settings`}</DialogTitle>
           <DialogDescription>
             <T>
               Talk here and send work to other threads. Results appear without starting another
@@ -155,7 +155,7 @@ export function ProjectChatSettingsDialog({
                     hash: "project-chat-models",
                   });
                 }}
-              >{gt`Project chat defaults`}</Button>
+              >{gt`Coordinator defaults`}</Button>
             </div>
           </div>
         </DialogPanel>

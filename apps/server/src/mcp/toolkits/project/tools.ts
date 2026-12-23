@@ -17,6 +17,7 @@ import {
   Project,
   ListedProject,
   ProjectCreatePayload,
+  ProjectCreateStaffInput,
   ProjectUpdatePayload,
   ProjectRoleModels,
   ProjectMemory,
@@ -68,7 +69,7 @@ const shared = {
 const ProjectListTool = Tool.make("t3_project_list", {
   ...shared,
   description:
-    "List projects and active Topic Staffs. Empty scopedProjectIds means all projects. includeArchived also lists settled and archived Staffs.",
+    "List projects, Chief and active Staffs. Check coordinator before delegation. Empty scopedProjectIds means all projects. includeArchived also lists settled and archived Staffs.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     includeArchived: Schema.optional(Schema.Boolean),
@@ -102,9 +103,25 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const StaffCreateTool = Tool.make("t3_staff_create", {
+  ...shared,
+  description:
+    "Create a local Staff and return its thread. Empty scopedProjectIds covers all projects. Send the assignment with t3_thread_send.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...ProjectCreateStaffInput.fields,
+  }),
+  success: Schema.Struct({ projectId: ProjectId, threadId: ThreadId, link: Schema.String }),
+  dependencies: [
+    ...shared.dependencies,
+    ManagedProjectFolders.ManagedProjectFolders,
+    OrchestratorV2,
+    ProviderRegistry.ProviderRegistry,
+  ],
+}).annotate(Tool.Destructive, false);
 const ProjectChatEnsureTool = Tool.make("t3_project_chat_ensure", {
   ...shared,
-  description: `Get or create the chat for an existing local project or Topic Staff. Starts no turn. Cite \`link\`.`,
+  description: `Get or create a local coordinator. A regular projectId resolves its single-project Staff. Use the returned projectId for Staff settings. Starts no turn. Cite \`link\`.`,
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -115,7 +132,12 @@ const ProjectChatEnsureTool = Tool.make("t3_project_chat_ensure", {
     link: Schema.String,
     created: Schema.Boolean,
   }),
-  dependencies: [...shared.dependencies, OrchestratorV2, ProviderRegistry.ProviderRegistry],
+  dependencies: [
+    ...shared.dependencies,
+    ManagedProjectFolders.ManagedProjectFolders,
+    OrchestratorV2,
+    ProviderRegistry.ProviderRegistry,
+  ],
 })
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
@@ -305,6 +327,7 @@ export const ProjectToolkit = Toolkit.make(
   ProjectListTool,
   ProjectReadTool,
   ProjectChatEnsureTool,
+  StaffCreateTool,
   ProjectCreateTool,
   ProjectUpdateTool,
   ProjectDeleteTool,

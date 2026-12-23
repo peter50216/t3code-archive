@@ -22,11 +22,11 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
-  CODEX_PROVIDER,
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
@@ -269,11 +269,17 @@ it("opens the project chat without a turn and pins an existing conversation with
   const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
-  await page.getByRole("link", { name: "Project chat", exact: true }).last().click();
+  await expect
+    .element(page.getByRole("button", { name: "Start project chat" }))
+    .not.toBeInTheDocument();
+  await router.navigate({
+    to: "/$environmentId/$threadId",
+    params: buildThreadRouteParams(scopeThreadRef(ENVIRONMENT_ID, base.id)),
+  });
   await expect.element(page.getByText("Choose a venue for the next session")).toBeVisible();
   await expect.element(page.getByText("Room B is available").first()).toBeVisible();
   await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
-  const panel = page.getByRole("complementary", { name: "Project chat" });
+  const panel = page.getByRole("complementary", { name: "Coordinator" });
   const toggle = (name: string) => panel.getByRole("button", { name, exact: true });
   for (const name of [/Scheduled Checks.*1 failed/, /Decisions.*1/, /Links.*0/]) {
     await expect
@@ -344,7 +350,7 @@ it("opens the project chat without a turn and pins an existing conversation with
   await toggle("Settle finished").click();
   await expect.element(toggle("Settled (2)")).toHaveAttribute("aria-expanded", "false");
   await expect.element(panel.getByRole("link", { name: "Venues" })).toBeVisible();
-  await page.getByRole("button", { name: "Project chat settings" }).click();
+  await page.getByRole("button", { name: "Coordinator settings" }).click();
   const settings = page.getByRole("dialog");
   const worker = settings.getByRole("button", { name: /^Worker/ });
   await expect.element(worker.getByText("GPT-5.4", { exact: true })).toBeVisible();
@@ -356,11 +362,11 @@ it("opens the project chat without a turn and pins an existing conversation with
   await settings.getByRole("button", { name: "Reset to default" }).click();
   await expect.element(worker.getByText("GPT-5.4", { exact: true })).toBeVisible();
   await expect
-    .element(settings.getByRole("button", { name: "Project chat defaults" }))
+    .element(settings.getByRole("button", { name: "Coordinator defaults" }))
     .toBeVisible();
   await settings.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("searchbox", { name: "Search threads" }).fill("research");
-  await page.getByRole("button", { name: "Pin to project chat" }).last().click();
+  await page.getByRole("button", { name: "Pin to coordinator" }).last().click();
   await vi.waitFor(() => {
     expect(dispatchedCommands()).toContainEqual(
       expect.objectContaining({
@@ -373,7 +379,7 @@ it("opens the project chat without a turn and pins an existing conversation with
   await page.viewport(390, 844);
   await expect.element(progressButton).toHaveAccessibleName("Progress, In progress 1");
   expect(progressButton.element().querySelectorAll("svg")).toHaveLength(1);
-  await page.getByRole("button", { name: "Project chat settings" }).click();
+  await page.getByRole("button", { name: "Coordinator settings" }).click();
   await expect
     .element(settings.getByRole("textbox"))
     .toHaveValue("Choose a venue for the next session");
@@ -387,60 +393,4 @@ it("opens the project chat without a turn and pins an existing conversation with
     .not.toBeInTheDocument();
   expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
   expect(store.getComposerDraft(draftId)?.prompt).toBe("A separate draft");
-});
-
-it("starts a project chat in one click and preserves the unsent prompt", async () => {
-  const primaryModel = {
-    instanceId: "antigravity",
-    model: "gemini-4-neon",
-    options: [{ id: "thought_level", value: "medium" }],
-  };
-  const fallbackModel = { instanceId: "codex", model: "gpt-6.3-astra" };
-  const entry = (slug: string) => ({ slug, name: slug, isCustom: false, capabilities: null });
-  using _environment = installFakeEnvironment([threadWithHistory("Original", 1)], {
-    acceptCommands: true,
-    providers: [
-      { ...CODEX_PROVIDER, models: [...CODEX_PROVIDER.models, entry(fallbackModel.model)] },
-      {
-        ...CODEX_PROVIDER,
-        instanceId: primaryModel.instanceId,
-        driver: "antigravity",
-        models: [entry(primaryModel.model)],
-      },
-    ],
-    settings: {
-      defaultModelSelection: fallbackModel,
-      fallbackModelSelection: primaryModel,
-      providerInstances: { antigravity: { driver: "antigravity", enabled: true, config: {} } },
-    },
-  });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const draftId = DraftId.make("draft-project-new-chat");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
-  useComposerDraftStore.getState().setPrompt(draftId, "Choose a venue");
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
-  await page.getByRole("button", { name: "Start project chat", exact: true }).click();
-  await vi.waitFor(() => {
-    const command = dispatchedCommands().find((cmd) => cmd.type === "thread.create");
-    expect(command).toMatchObject({
-      projectId: PROJECT_ID,
-      title: "render · Project chat",
-      modelSelection: primaryModel,
-      projectChat: {},
-    });
-    expect(command?.projectChat).toEqual({});
-    expect(
-      useComposerDraftStore
-        .getState()
-        .getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, command!.threadId))?.prompt,
-    ).toBe("Choose a venue");
-  });
-  expect(dispatchedCommands().some((cmd) => cmd.type === "message.dispatch")).toBe(false);
 });

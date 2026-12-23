@@ -40,6 +40,7 @@ import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
+import { createStaff } from "../../../project/Coordinators.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as JjProcess from "../../../vcs/JjProcess.ts";
@@ -989,9 +990,28 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       return yield* projectWithRoles(result.value);
     }),
   ),
+  t3_staff_create: McpToolAccess.startsThreads(
+    () => ({}),
+    (input, { runtimeMode, interactionMode, linkOrigin }) =>
+      Effect.gen(function* () {
+        if (linkOrigin !== undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Staff creation requires a local caller.",
+          });
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const result = yield* createStaff(input, {
+          runtimeMode,
+          interactionMode,
+          commandId: yield* newCommandId(),
+        }).pipe(Effect.mapError(unavailable));
+        return { ...result, link: McpInvocationContext.threadLinkFor(scope, result.threadId) };
+      }),
+    { refused: "create a Staff" },
+  ),
   t3_project_chat_ensure: McpToolAccess.startsThreads(
     () => ({}),
-    ({ projectId }, { runtimeMode, interactionMode, linkOrigin }) =>
+    ({ projectId: requested }, { runtimeMode, interactionMode, linkOrigin }) =>
       Effect.gen(function* () {
         if (linkOrigin !== undefined)
           return yield* new OrchestratorMcpFailure({
@@ -1000,6 +1020,32 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           });
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const orchestrator = yield* OrchestratorV2;
+        let projectId = requested;
+        if (!isStaffProjectId(requested)) {
+          const projects = yield* Project.ProjectService;
+          const source = yield* projects.getById(requested).pipe(Effect.mapError(unavailable));
+          if (Option.isNone(source))
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "The project was not found.",
+            });
+          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          projectId = yield* folders
+            .createStaffProject(
+              { title: source.value.title, scopedProjectIds: [requested] },
+              { sourceProjectId: requested },
+            )
+            .pipe(Effect.mapError(unavailable));
+          const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+            Effect.mapError(unavailable),
+          );
+          const scopeIds = settings.projectSettingsOverrides[projectId]?.scopedProjectIds;
+          if (scopeIds?.length !== 1 || scopeIds[0] !== requested)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "This Staff changed scope. Use t3_project_list to select a Staff.",
+            });
+        }
         const result = yield* orchestrator
           .ensureProjectChat({
             projectId,
