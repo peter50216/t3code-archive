@@ -3,6 +3,7 @@ import {
   type OrchestrationV2LinkOrigin,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  type ProjectId,
   type ProviderInteractionMode,
   type RunId,
   type RuntimeMode,
@@ -374,20 +375,34 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
+    readonly memoryOnlyProject?: (params: P) => ProjectId | undefined;
   },
 ) => {
-  const check = orchestratingCaller.pipe(
-    Effect.tap((caller) =>
-      options?.linkedCallers === "allowed"
-        ? Effect.void
-        : assertNotLinked(caller, changesEnvironment),
-    ),
-    Effect.tap((caller) =>
-      assertFullAccessNamingLink(caller, fullAccessRequired, changesEnvironment),
-    ),
-  );
+  const check = (params: P) =>
+    orchestratingCaller.pipe(
+      Effect.tap((caller) =>
+        options?.linkedCallers === "allowed"
+          ? Effect.void
+          : assertNotLinked(caller, changesEnvironment),
+      ),
+      Effect.tap((context) => {
+        const { caller, limits, scope } = context;
+        if (
+          caller?.projectChat &&
+          !scope.thread?.subagent &&
+          limits.interactionMode === "default" &&
+          (limits.runtimeMode === "auto" || limits.runtimeMode === "auto-accept-edits") &&
+          options?.memoryOnlyProject?.(params) === caller.projectId
+        )
+          return Effect.void;
+        return assertFullAccessNamingLink(context, fullAccessRequired, changesEnvironment);
+      }),
+    );
   return declare(
-    (params: P) => check.pipe(Effect.flatMap(() => handle(params, check))),
+    (params: P) => {
+      const authorize = check(params);
+      return authorize.pipe(Effect.flatMap(() => handle(params, authorize)));
+    },
     // Linked work never reaches a link at all; that is checked as the call goes.
     () =>
       orchestratingCaller.pipe(

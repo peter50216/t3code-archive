@@ -25,6 +25,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -498,16 +499,24 @@ const failureMessage = (exit: Exit.Exit<unknown, unknown>) => {
   return Exit.isFailure(exit) ? String(exit.cause) : "";
 };
 
+const decodeMemoryLine = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      projectMemory: Schema.Struct({ recent: Schema.Array(Schema.String) }),
+    }),
+  ),
+);
+
 it.effect("bounds the project memory index after JSON escaping and omits empty memory", () =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const data = { tasks: [], references: [], exchanges: [], checks: 0 };
-    assert.notInclude(projectChatNote({}, data, now), "projectMemory");
+    assert.notInclude(projectChatNote({}, data, now), '{"projectMemory":');
     const note = projectChatNote({}, { ...data, checks: 4 }, now, {
-      decisions: Array.from({ length: 5 }, (_, i) => ({
+      decisions: Array.from({ length: 10 }, (_, i) => ({
         id: String(i),
-        createdAt: DateTime.formatIso(now),
-        decision: "決策".repeat(100),
+        createdAt: DateTime.formatIso(DateTime.add(now, { seconds: i })),
+        decision: String(i) + "決策".repeat(100),
         rationale: "private",
       })),
       links: Array.from({ length: 8 }, (_, i) => ({
@@ -517,11 +526,23 @@ it.effect("bounds the project memory index after JSON escaping and omits empty m
       })),
     });
     const line = note.split("\n").find((item) => item.startsWith('{"projectMemory":'))!;
-    assert.isAtMost(Buffer.byteLength(line), 512);
+    assert.isAtMost(Buffer.byteLength(line), 2048);
+    const {
+      projectMemory: { recent },
+    } = yield* decodeMemoryLine(line);
+    assert.deepEqual(
+      recent.map((text) => text[0]),
+      [..."98765432"],
+    );
+    for (const text of recent) {
+      assert.match(text, /^\d決策[決策]+\.\.\.$/);
+      assert.isAtMost(Buffer.byteLength(text), 195);
+    }
     assert.isAtMost(Buffer.byteLength(note), 8192);
     assert.notInclude(note, "private");
     assert.notInclude(note, "example.org");
-    assert.include(line, '"checks":4,"decisions":5');
+    assert.include(line, '"checks":4,"decisions":10');
+    assert.include(note, "t3_project_read");
     assert.include(note, "list_scheduled_tasks");
   }),
 );
@@ -1648,6 +1669,7 @@ it.effect.each([false, true])(
           reference,
         );
         assert.equal(sent.projectChatHandoff, "idle");
+        assert.include(recorder.inputs[4]!.message.text, '"recent":["Use accessible venues"]');
         assert.isTrue(sent.freshContext);
         assert.include(recorder.inputs[4]!.message.text, "Find a venue");
         yield* finishTurn(recorder, 4, sent.id);
@@ -1673,7 +1695,13 @@ it.effect.each([false, true])(
                 projectSettingsOverrides: {
                   [ProjectId.make("project:t3-question")]: {
                     projectMemory: {
-                      decisions: [],
+                      decisions: [
+                        {
+                          id: "venue",
+                          createdAt: "2026-01-01T00:00:00Z",
+                          decision: "Use accessible venues",
+                        },
+                      ],
                       links: [
                         { id: "guide", label: "Venue guide", url: "https://example.org/venue" },
                       ],

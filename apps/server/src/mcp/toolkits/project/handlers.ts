@@ -1083,14 +1083,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // registered workspace is still refused.
     { linkedCallers: "allowed" },
   ),
-  t3_project_update: McpToolAccess.writesEnvironment((input) =>
-    Effect.gen(function* () {
-      const projects = yield* Project.ProjectService;
-      const updated = yield* projects
-        .update({ ...input, commandId: yield* newCommandId() })
-        .pipe(Effect.mapError(projectFailure));
-      return yield* projectWithRoles(updated);
-    }),
+  t3_project_update: McpToolAccess.writesEnvironment(
+    (input) =>
+      Effect.gen(function* () {
+        const projects = yield* Project.ProjectService;
+        const updated = yield* projects
+          .update({ ...input, commandId: yield* newCommandId() })
+          .pipe(Effect.mapError(projectFailure));
+        return yield* projectWithRoles(updated);
+      }),
+    {
+      memoryOnlyProject: ({ projectId, projectMemory, environmentId: _, ...settings }) =>
+        projectMemory && Object.keys(settings).length === 0 ? projectId : undefined,
+    },
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {

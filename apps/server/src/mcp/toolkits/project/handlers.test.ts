@@ -1134,6 +1134,72 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
+it.effect.each(["auto", "auto-accept-edits"] as const)(
+  "an %s coordinator can change only its own project memory",
+  (runtimeMode) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: runtimeMode,
+          launched: [],
+          callerThread: {
+            ...liveThreadShell(ThreadId.make("thread:lead"), { runtimeMode }),
+            projectId: ProjectId.make("project:client-target"),
+            projectChat: {},
+          },
+        });
+        const edit = (projectMemory: ProjectMemoryMutation) =>
+          call("t3_project_update", { projectId, projectMemory }).pipe(
+            Effect.flatMap((reply) => readProjectMemory(reply.at(-1)?.result)),
+            Effect.map((reply) => reply.projectMemory),
+          );
+        const projectMemory = { type: "addDecision", decision: "Use SQLite" } as const;
+        const { decisions } = yield* edit(projectMemory);
+        const id = decisions[0]!.id;
+        expect(
+          (yield* edit({ type: "updateDecision", id, decision: "Use WAL" })).decisions[0]?.decision,
+        ).toBe("Use WAL");
+        expect((yield* edit({ type: "removeDecision", id })).decisions).toEqual([]);
+        expect(
+          (yield* edit({ type: "addLink", label: "Guide", url: "https://example.org" })).links,
+        ).toHaveLength(1);
+        for (const update of [
+          { projectId, workspaceRoot: "/elsewhere" },
+          { projectId, scripts: [] },
+          { projectId, projectMemory, scripts: [] },
+          { projectId, projectMemory, defaultModelSelection: null },
+          { projectId: ProjectId.make("project:other"), projectMemory },
+        ]) {
+          const reply = yield* call("t3_project_update", update);
+          expect(reply.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+        }
+      }),
+    ),
+);
+
+it.effect.each([
+  { runtimeModeCeiling: "read-only" as const },
+  { runtimeModeCeiling: "auto" as const },
+  {
+    runtimeModeCeiling: "auto" as const,
+    callerThread: {
+      ...liveThreadShell(ThreadId.make("thread:worker"), { runtimeMode: "auto" }),
+      projectId: ProjectId.make("project:client-target"),
+    },
+  },
+])("refuses project memory edits from a restricted client or worker %o", (caller) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { call, projectId } = yield* clientLaunchHarness({ ...caller, launched: [] });
+      const reply = yield* call("t3_project_update", {
+        projectId,
+        projectMemory: { type: "addDecision", decision: "Use SQLite" },
+      });
+      expect(reply.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+    }),
+  ),
+);
+
 it.effect("project memory edits preserve role overrides and other records", () =>
   Effect.scoped(
     Effect.gen(function* () {
