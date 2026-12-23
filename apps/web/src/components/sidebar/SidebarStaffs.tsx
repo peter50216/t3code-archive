@@ -30,7 +30,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { staffDialogAtom } from "../StaffDialog";
 import { StartProjectChat } from "../chat/ProjectChatEntry";
 import { ProjectStatusBadge } from "../chat/ProjectStatusBadge";
-import { groupStaffs, type ProjectStatus } from "../chat/projectStatus";
+import { groupStaffs, isStaffChatSettled, type ProjectStatus } from "../chat/projectStatus";
 import { Button } from "../ui/button";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
@@ -131,7 +131,7 @@ function StaffRow({
   const status = key && statuses.get(key);
   const settle = useOrchestrationCommand(threadEnvironment.settle);
   const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
-  const settled = key && chats.get(key)?.settledAt;
+  const settled = key && isStaffChatSettled(chats.get(key));
   const reopen = async () => {
     if (threadId && settled) {
       await unsettle({ environmentId, input: { threadId, reason: "user" } });
