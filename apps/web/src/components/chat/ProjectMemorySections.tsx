@@ -252,9 +252,10 @@ export function ProjectMemorySections({
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.settings.projectSettingsOverrides,
   );
-  const scope = useAtomValue(environmentProjects.staffScopedProjectIdsAtom(project));
+  const scope = useAtomValue(environmentProjects.staffScopeAtom(project));
   const projects = useAtomValue(environmentProjects.environmentProjectIndexAtom(environmentId));
-  const owners = projectId === CHIEF_PROJECT_ID ? [projectId] : [projectId, ...scope];
+  const owners =
+    projectId === CHIEF_PROJECT_ID ? [projectId] : [projectId, ...scope.scopedProjectIds];
   const memory = overrides?.[projectId]?.projectMemory;
   const links = memoryRows(
     owners,
