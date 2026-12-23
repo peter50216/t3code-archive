@@ -63,6 +63,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import { environmentProjects } from "../state/projects";
+import { StaffDialogHost } from "./StaffDialog";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
 import { projectStatuses } from "./chat/projectStatus";
 import Sidebar from "./Sidebar";
@@ -121,7 +122,8 @@ function project(id: string): Project {
   };
 }
 
-it("orders Staffs by status, reopens settled and legacy archived Staffs and opens actions on right-click", async () => {
+it("creates Staffs from Chief, orders them by status and reopens settled and archived Staffs", async () => {
+  await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
   const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   vi.mocked(useOrchestrationCommand).mockReturnValue(command);
@@ -142,6 +144,10 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
   const statuses = projectStatuses(chats, {});
   const key = (id: string) => scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(id)));
   statuses.set(key("Done"), { kind: "done", count: 0, activity: 10 });
+  const navigate = vi.fn();
+  using _chief = vi
+    .spyOn(environmentProjects, "chiefProjectAtom")
+    .mockReturnValue(Atom.make(project(CHIEF_PROJECT_ID)));
   using _staffs = vi
     .spyOn(environmentProjects, "staffProjectsAtom")
     .mockReturnValue(
@@ -156,6 +162,7 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
     );
   await using screen = await render(
     <SidebarProvider>
+      <style>{appCss}</style>
       <SidebarStaffs
         environmentId={environmentId}
         chats={new Map(chats.map((chat) => [key(chat.id), chat]))}
@@ -164,8 +171,9 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
         activeKey={null}
         workerRows={new Map()}
         canOperate
-        navigate={vi.fn()}
+        navigate={navigate}
       />
+      <StaffDialogHost />
     </SidebarProvider>,
   );
   const rows = () =>
@@ -173,7 +181,23 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
       screen.container.querySelectorAll('[data-sidebar="menu-button"]'),
       (row) => row.querySelector("span")?.textContent,
     );
-  expect(rows()).toEqual(["Pending", "Working", "Done", "Idle"]);
+  await expect.element(screen.getByRole("heading", { name: "Staffs" })).not.toBeInTheDocument();
+  const chief = screen.getByRole("button", { name: "Chief" });
+  const create = screen.getByRole("button", { name: "New Staff" });
+  await screen.getByRole("button", { name: /Pending/ }).hover();
+  expect(getComputedStyle(create.element()).pointerEvents).toBe("none");
+  await chief.hover();
+  expect(getComputedStyle(create.element()).pointerEvents).toBe("auto");
+  await create.click();
+  await expect.element(page.getByRole("dialog", { name: "New Staff" })).toBeVisible();
+  expect(navigate).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await chief.click();
+  expect(navigate).toHaveBeenCalledWith(
+    scopeThreadRef(environmentId, ThreadId.make(CHIEF_PROJECT_ID)),
+  );
+  expect(rows()).toEqual(["Chief", "Pending", "Working", "Done", "Idle"]);
   await expect
     .element(screen.getByRole("button", { name: "More actions" }))
     .not.toBeInTheDocument();
@@ -190,7 +214,7 @@ it("orders Staffs by status, reopens settled and legacy archived Staffs and open
     input: { projectId: "Idle", archived: true },
   });
   await screen.getByRole("button", { name: "Show settled Staffs" }).click();
-  expect(rows()).toEqual(["Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
+  expect(rows()).toEqual(["Chief", "Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
   for (const title of ["Settled", "Archived"]) {
     await screen.getByText(title, { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Reopen" }).click();

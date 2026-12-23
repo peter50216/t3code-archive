@@ -59,27 +59,44 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
     props.statuses,
   );
   if (!props.canOperate && !projects.length && !chief) return null;
-  return (
-    <section className="mb-2 border-b border-sidebar-border pb-2">
-      {chief && <StaffRow {...props} project={chief} />}
-      <div className="flex items-center gap-1 pl-2">
-        <h2 className="flex-1 truncate text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">{gt`Staffs`}</h2>
-        {label && <span className="max-w-24 truncate text-xs text-muted-foreground">{label}</span>}
-        {props.canOperate && (
+  const actions = (
+    <>
+      {label && (
+        <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{label}</span>
+      )}
+      {props.canOperate && (
+        <span
+          className={
+            chief && !isMobile
+              ? "pointer-events-none opacity-0 group-hover/chief:pointer-events-auto group-hover/chief:opacity-100 group-focus-within/chief:pointer-events-auto group-focus-within/chief:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
+              : undefined
+          }
+        >
           <Button
             size="icon-sm"
             variant="ghost-muted"
             title={gt`New Staff`}
             aria-label={gt`New Staff`}
-            onClick={() => {
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
               if (isMobile) setOpenMobile(false);
               edit({ kind: "create", environmentId: props.environmentId });
             }}
           >
             <PlusIcon />
           </Button>
-        )}
-      </div>
+        </span>
+      )}
+    </>
+  );
+  return (
+    <section className="mb-2 border-b border-sidebar-border pb-2">
+      {chief ? (
+        <StaffRow {...props} project={chief} actions={actions} />
+      ) : (
+        <div className="flex items-center justify-end gap-1">{actions}</div>
+      )}
       {groups.map(({ kind, rows }) => (
         <section key={kind} className="mb-2">
           <h3 className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">
@@ -117,7 +134,8 @@ function StaffRow({
   statuses,
   chats,
   workerRows,
-}: StaffProps & { project: OrchestrationProjectShell }) {
+  actions,
+}: StaffProps & { project: OrchestrationProjectShell; actions?: ReactNode }) {
   const gt = useGT();
   const m = useMessages();
   const route = useNavigate();
@@ -215,7 +233,7 @@ function StaffRow({
   return (
     <>
       <div
-        className="min-w-0"
+        className={actions ? "group/chief flex min-w-0 items-center gap-1" : "min-w-0"}
         onKeyDown={canManage ? openContextMenuFromKeyboard : undefined}
         onContextMenu={(event) => {
           if (!canManage) return;
@@ -239,6 +257,7 @@ function StaffRow({
             {name}
           </SidebarMenuButton>
         )}
+        {actions}
       </div>
       {key && workerRows.get(key)}
     </>
