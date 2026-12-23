@@ -1,5 +1,6 @@
 import {
   CHIEF_PROJECT_ID,
+  staffProjectScope,
   CommandId,
   type EnvironmentId,
   GitRefName,
@@ -260,9 +261,7 @@ const savedProjectSettings = (settings: Settings) => {
     return {
       ...project,
       ...(isStaffProjectId(project.id)
-        ? {
-            scopedProjectIds: settings.projectSettingsOverrides[project.id]?.scopedProjectIds ?? [],
-          }
+        ? staffProjectScope(project.id, settings.projectSettingsOverrides[project.id])
         : {}),
       defaultModelSelection:
         resolved.sources.defaultModelSelection === "project"
@@ -1040,7 +1039,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
             Effect.mapError(unavailable),
           );
-          const scopeIds = settings.projectSettingsOverrides[projectId]?.scopedProjectIds;
+          const scopeIds = staffProjectScope(
+            projectId,
+            settings.projectSettingsOverrides[projectId],
+          ).scopedProjectIds;
           if (scopeIds?.length !== 1 || scopeIds[0] !== requested)
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
@@ -1156,11 +1158,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           const saved = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
             Effect.mapError(unavailable),
           );
-          // An empty scope gives a Staff visibility across projects, not permission to edit all memory.
-          return (
-            saved.projectSettingsOverrides[callerProject]?.scopedProjectIds?.includes(projectId) ??
-            false
-          );
+          // Only an individual project grant permits a Staff to edit its memory.
+          return staffProjectScope(
+            callerProject,
+            saved.projectSettingsOverrides[callerProject],
+          ).scopedProjectIds.includes(projectId);
         });
       },
     },

@@ -1,4 +1,4 @@
-import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
+import { staffProjectScope, CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationProjectShell,
@@ -16,7 +16,7 @@ import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connectio
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "./entities.ts";
 
 const EMPTY_PROJECTS: ReadonlyArray<OrchestrationProjectShell> = Object.freeze([]);
-const EMPTY_SCOPE: readonly ProjectId[] = Object.freeze([]);
+
 const EMPTY_PROJECT_INDEX: ReadonlyMap<ProjectId, OrchestrationProjectShell> = new Map();
 
 export function coordinatorThreadTitles(
@@ -107,11 +107,14 @@ export function createEnvironmentProjectAtoms(input: {
   const staffScopeFamily = Atom.family((key: string) => {
     const { environmentId, projectId } = parseProjectKey(key);
     return Atom.make((get) =>
-      input.serverConfigValueAtom && isStaffProjectId(projectId)
-        ? (get(input.serverConfigValueAtom(environmentId))?.settings?.projectSettingsOverrides[
-            projectId
-          ]?.scopedProjectIds ?? EMPTY_SCOPE)
-        : EMPTY_SCOPE,
+      staffProjectScope(
+        projectId,
+        input.serverConfigValueAtom && isStaffProjectId(projectId)
+          ? get(input.serverConfigValueAtom(environmentId))?.settings?.projectSettingsOverrides[
+              projectId
+            ]
+          : undefined,
+      ),
     );
   });
 
@@ -231,7 +234,7 @@ export function createEnvironmentProjectAtoms(input: {
     chiefProjectAtom,
     staffProjectsAtom,
     staffThreadIdAtom: (ref: ScopedProjectRef) => staffThreadIdFamily(projectKey(ref)),
-    staffScopedProjectIdsAtom: (ref: ScopedProjectRef) => staffScopeFamily(projectKey(ref)),
+    staffScopeAtom: (ref: ScopedProjectRef) => staffScopeFamily(projectKey(ref)),
     environmentProjectsAtom,
     environmentProjectIndexAtom,
     environmentProjectRefsAtom,

@@ -27,9 +27,22 @@ export const isStaffProjectId = (projectId: string) =>
 
 export const ProjectCreateStaffInput = Schema.Struct({
   title: TrimmedNonEmptyString,
+  allProjects: Schema.optionalKey(Schema.Boolean),
   scopedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
 });
 export type ProjectCreateStaffInput = typeof ProjectCreateStaffInput.Type;
+
+export type StaffProjectScope = Pick<ProjectCreateStaffInput, "allProjects" | "scopedProjectIds">;
+
+const noProjectIds: readonly ProjectId[] = Object.freeze([]);
+
+export function staffProjectScope(projectId: ProjectId, scope?: StaffProjectScope) {
+  const allProjects = projectId === CHIEF_PROJECT_ID || scope?.allProjects === true;
+  return {
+    allProjects,
+    scopedProjectIds: allProjects ? noProjectIds : (scope?.scopedProjectIds ?? noProjectIds),
+  };
+}
 
 export const ProjectCreateStaffResult = Schema.Struct({
   projectId: ProjectId,
@@ -39,6 +52,7 @@ export type ProjectCreateStaffResult = typeof ProjectCreateStaffResult.Type;
 
 export const ProjectUpdateStaffScopeInput = Schema.Struct({
   projectId: ProjectId,
+  allProjects: Schema.optionalKey(Schema.Boolean),
   scopedProjectIds: Schema.Array(ProjectId),
 });
 export type ProjectUpdateStaffScopeInput = typeof ProjectUpdateStaffScopeInput.Type;
@@ -230,6 +244,7 @@ export const ListedProject = Schema.Struct({
   coordinator: Schema.optionalKey(Schema.Literals(["chief", "staff"])),
   projectChatThreadId: Schema.optionalKey(ThreadId),
   projectFocus: Schema.optionalKey(Schema.String),
+  allProjects: Schema.optionalKey(Schema.Boolean),
   scopedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
   settled: Schema.optionalKey(Schema.Boolean),
 });

@@ -2153,7 +2153,7 @@ export const layer: Layer.Layer<
                         .pipe(Effect.orElseSucceed(() => scratchRoot)),
                     ]
                   : undefined,
-                overrides?.scopedProjectIds,
+                overrides,
               )),
             },
             yield* DateTime.now,

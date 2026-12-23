@@ -170,12 +170,18 @@ it.effect("isolates Staff folders and scopes through rename, archive and deletio
           "ProjectInvalidError",
         );
       }
+      yield* projects.update({ projectId, commandId: CommandId.make("all"), allProjects: true });
+      assert.isUndefined(yield* scope);
+      assert.isTrue((yield* settings.getSettings).projectSettingsOverrides[projectId]?.allProjects);
       yield* projects.update({
         projectId,
         commandId: CommandId.make("scope"),
         scopedProjectIds: [],
       });
       assert.isUndefined(yield* scope);
+      assert.isUndefined(
+        (yield* settings.getSettings).projectSettingsOverrides[projectId]?.allProjects,
+      );
       const renamed = yield* projects.update({
         ...input,
         title: "Renamed",

@@ -20,6 +20,7 @@ import {
   type OrchestrationV2ThreadShell,
   type RuntimeMode,
   type ServerProvider,
+  type StaffProjectScope,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -71,7 +72,7 @@ const clientLaunchHarness = (input: {
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
-  readonly staffScope?: readonly ProjectId[];
+  readonly staffScope?: StaffProjectScope;
   readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
@@ -129,7 +130,7 @@ const clientLaunchHarness = (input: {
         input.callerThread && {
           projectSettingsFolded: true,
           projectSettingsOverrides: {
-            [input.callerThread.projectId]: { scopedProjectIds: input.staffScope },
+            [input.callerThread.projectId]: input.staffScope,
           },
         }),
       ...(input.overrideModel === undefined
@@ -351,7 +352,7 @@ it.effect(
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
           readonly overrideModel?: ModelSelection;
-          readonly staffScope?: readonly ProjectId[];
+          readonly staffScope?: StaffProjectScope;
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
         },
@@ -1160,7 +1161,7 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
-it.effect("allows a Staff to edit memory only for explicitly scoped projects outside its own", () =>
+it.effect.each(["none", "all", "selected"])("limits Staff memory writes with %s scope", (scope) =>
   Effect.scoped(
     Effect.gen(function* () {
       const { projectId, call } = yield* clientLaunchHarness({
@@ -1171,10 +1172,17 @@ it.effect("allows a Staff to edit memory only for explicitly scoped projects out
           projectId: ProjectId.make("t3:staff:lead"),
           projectChat: {},
         },
-        staffScope: [ProjectId.make("project:client-target")],
+        staffScope:
+          scope === "selected"
+            ? { scopedProjectIds: [ProjectId.make("project:client-target")] }
+            : { allProjects: scope === "all" },
       });
       const projectMemory = { type: "addDecision", decision: "Use SQLite" } as const;
       const saved = yield* call("t3_project_update", { projectId, projectMemory });
+      if (scope !== "selected") {
+        expect(saved.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+        return;
+      }
       expect((yield* readProjectMemory(saved.at(-1)?.result)).projectMemory.decisions).toHaveLength(
         1,
       );
@@ -1494,6 +1502,21 @@ it.effect(
           projectId: expect.stringMatching(/^t3:staff:/),
           link: expect.stringContaining("t3-thread://"),
         });
+        yield* call("t3_staff_create", { title: "General" });
+        yield* call("t3_staff_create", { title: "Everything", allProjects: true });
+        const listed = (yield* call("t3_project_list", {})).at(-1)!.result;
+        if (!("projects" in listed)) return yield* Effect.die(listed);
+        expect(listed.projects).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ title: "General", allProjects: false, scopedProjectIds: [] }),
+            expect.objectContaining({
+              title: "Everything",
+              allProjects: true,
+              scopedProjectIds: [],
+            }),
+            expect.objectContaining({ id: CHIEF_PROJECT_ID, allProjects: true }),
+          ]),
+        );
         const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
           Effect.provideContext(built),
         );
@@ -1553,10 +1576,13 @@ it.effect(
         yield* folders.ensureScratchProject;
         const scratch = Option.getOrThrow(yield* folders.scratchRoot);
         const store = yield* ProjectionStore.ProjectionStoreV2.pipe(Effect.provideContext(built));
-        const records = yield* store.projectChatRecords(thread, { ordinal: 1 }, null, [
-          scratch,
-          scratch,
-        ]);
+        const roots = [scratch, scratch] as const;
+        const empty = yield* store.projectChatRecords(thread, { ordinal: 1 }, null, roots);
+        expect(empty).toMatchObject({ projects: [], projectScope: "none" });
+        const records = yield* store.projectChatRecords(thread, { ordinal: 1 }, null, roots, {
+          allProjects: true,
+        });
+        expect(records.projectScope).toBe("all");
         expect(records.projects).toEqual([
           {
             projectId,
@@ -1569,7 +1595,7 @@ it.effect(
           },
         ]);
         const scoped = (ids: readonly ProjectId[]) =>
-          store.projectChatRecords(thread, { ordinal: 1 }, null, [scratch, scratch], ids);
+          store.projectChatRecords(thread, { ordinal: 1 }, null, roots, { scopedProjectIds: ids });
         expect((yield* scoped([staff.projectId, ProjectId.make("missing")])).projects).toEqual([]);
         expect((yield* scoped([projectId])).projects).toEqual(records.projects);
         const missing = yield* call("t3_project_chat_ensure", {

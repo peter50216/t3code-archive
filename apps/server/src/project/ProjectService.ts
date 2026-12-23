@@ -79,12 +79,14 @@ const staffProtected = (projectId: ProjectId) =>
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly [managedStaff]?: true;
+  readonly allProjects?: boolean | undefined;
   readonly scopedProjectIds?: readonly ProjectId[] | undefined;
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
 }
 
 export interface ProjectUpdateInput extends ProjectUpdatePayload {
+  readonly allProjects?: boolean | undefined;
   readonly scopedProjectIds?: readonly ProjectId[] | undefined;
   readonly expectedMissingWorkspaceRoot?: string;
   readonly commandId: CommandId;
@@ -634,6 +636,7 @@ export const make = Effect.gen(function* () {
       ProjectUpdateInput,
       | "commandId"
       | "scopedProjectIds"
+      | "allProjects"
       | "projectMemory"
       | "projectRoleModels"
       | "scripts"
@@ -642,6 +645,7 @@ export const make = Effect.gen(function* () {
       | "autoPull"
     >,
   ) =>
+    input.allProjects === undefined &&
     input.scopedProjectIds === undefined &&
     input.projectMemory === undefined &&
     input.projectRoleModels === undefined &&
@@ -667,8 +671,10 @@ export const make = Effect.gen(function* () {
               projectId,
               (current) => {
                 const entry = { ...current, ...patch };
-                if (input.scopedProjectIds !== undefined) {
-                  if (input.scopedProjectIds.length)
+                if (input.allProjects !== undefined || input.scopedProjectIds !== undefined) {
+                  if (input.allProjects) entry.allProjects = true;
+                  else delete entry.allProjects;
+                  if (!input.allProjects && input.scopedProjectIds?.length)
                     entry.scopedProjectIds = [...new Set(input.scopedProjectIds)];
                   else delete entry.scopedProjectIds;
                 }
@@ -719,6 +725,7 @@ export const make = Effect.gen(function* () {
       if (
         !input[managedStaff] &&
         (isStaffProjectId(input.projectId) ||
+          input.allProjects !== undefined ||
           input.scopedProjectIds !== undefined ||
           isSameOrInsideProjectPath(staffRoot, path.resolve(input.workspaceRoot.trim())))
       )
@@ -752,6 +759,7 @@ export const make = Effect.gen(function* () {
         saveProjectSettings(input.projectId, {
           commandId: input.commandId,
           scripts: input.scripts,
+          allProjects: input.allProjects,
           scopedProjectIds: input.scopedProjectIds,
           defaultModelSelection: input.defaultModelSelection,
         }),
@@ -775,14 +783,18 @@ export const make = Effect.gen(function* () {
           input.untrackFolders !== undefined)
       )
         return yield* staffProtected(input.projectId);
-      if (input.scopedProjectIds !== undefined && !isStaffProjectId(input.projectId))
+      if (
+        (input.allProjects !== undefined || input.scopedProjectIds !== undefined) &&
+        !isStaffProjectId(input.projectId)
+      )
         return yield* new ProjectInvalidError({
           projectId: input.projectId,
           detail: "Only a Staff can have a project scope.",
         });
       if (
         input.projectId === CHIEF_PROJECT_ID &&
-        (input.scopedProjectIds !== undefined ||
+        (input.allProjects !== undefined ||
+          input.scopedProjectIds !== undefined ||
           input.title !== undefined ||
           input.archived !== undefined)
       )

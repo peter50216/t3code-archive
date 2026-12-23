@@ -2,6 +2,8 @@ import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwarene
 import {
   PlanId,
   STAFF_PROJECT_ID_PREFIX,
+  staffProjectScope,
+  type StaffProjectScope,
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
@@ -1005,7 +1007,7 @@ export interface ProjectionStoreV2Shape {
     run: Pick<OrchestrationV2Run, "ordinal" | "projectChatHandoff">,
     since: string | null,
     scratchRoots?: readonly [string, string],
-    scopedProjectIds?: readonly ProjectId[],
+    scope?: StaffProjectScope,
   ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
   readonly listStaffChats: (
     legacy?: boolean,
@@ -14209,11 +14211,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const projectChatRecords: ProjectionStoreV2Shape["projectChatRecords"] = Effect.fn(
       "ProjectionStore.projectChatRecords",
     )(
-      function* (thread, run, since, scratchRoots, scopedProjectIds) {
+      function* (thread, run, since, scratchRoots, scope) {
+        const { allProjects, scopedProjectIds } = staffProjectScope(thread.projectId, scope);
         const projects =
           scratchRoots === undefined
             ? undefined
-            : yield* sql<NonNullable<ProjectChatRecords["projects"]>[number]>`
+            : !allProjects && !scopedProjectIds.length
+              ? []
+              : yield* sql<NonNullable<ProjectChatRecords["projects"]>[number]>`
             SELECT p.project_id AS "projectId", substr(p.title, 1, 96) AS name,
               substr(p.workspace_root, 1, 240) AS "workspaceRoot",
               max(CASE WHEN ${activeListedShellSql} AND json_type(t.payload_json, '$.projectChat') = 'object'
@@ -14228,7 +14233,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             LEFT JOIN orchestration_v2_projection_threads t ON t.project_id = p.project_id
               AND t.archived_at IS NULL AND t.deleted_at IS NULL
             WHERE p.deleted_at IS NULL AND p.archived_at IS NULL AND p.project_id NOT GLOB ${STAFF_PROJECT_ID_PREFIX + "*"}
-              ${scopedProjectIds?.length ? sql`AND p.project_id IN (SELECT value FROM json_each(${encodeIdList(scopedProjectIds)}))` : sql``}
+              ${scopedProjectIds.length ? sql`AND p.project_id IN (SELECT value FROM json_each(${encodeIdList(scopedProjectIds)}))` : sql``}
               AND p.workspace_root NOT IN (${scratchRoots[0]}, ${scratchRoots[1]})
             GROUP BY p.project_id
             ORDER BY "pendingQuestions" DESC, "activeWork" DESC, max(t.updated_at) DESC, p.project_id
@@ -14290,7 +14295,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
            ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1) AS answer
         FROM orchestration_v2_projection_threads t
         WHERE t.thread_id IN (SELECT value FROM json_each(${pinList})) AND (t.project_id = ${thread.projectId}
-          ${scopedProjectIds?.length ? sql`OR t.project_id IN (SELECT value FROM json_each(${encodeIdList(scopedProjectIds)}))` : sql``})
+          ${scopedProjectIds.length ? sql`OR t.project_id IN (SELECT value FROM json_each(${encodeIdList(scopedProjectIds)}))` : sql``})
           AND t.thread_id != ${thread.id} AND ${activeListedShellSql}
         LIMIT 4
       `;
@@ -14301,7 +14306,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND json_extract(schedule_json, '$.type') IN ('interval', 'fixed_time')
         `;
         return {
-          ...(projects === undefined ? {} : { projects, scoped: !!scopedProjectIds?.length }),
+          ...(projects === undefined
+            ? {}
+            : {
+                projects,
+                projectScope: allProjects
+                  ? ("all" as const)
+                  : scopedProjectIds.length
+                    ? ("selected" as const)
+                    : ("none" as const),
+              }),
           exchanges,
           tasks,
           references,

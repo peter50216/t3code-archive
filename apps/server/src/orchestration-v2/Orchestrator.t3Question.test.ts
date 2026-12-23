@@ -522,12 +522,25 @@ it.effect("Chief prefers Staffs and limits direct delegation to lightweight task
       "t3_project_chat_ensure",
       "t3_staff_create",
       "scopedProjectIds",
+      "allProjects: true",
       "t3_thread_send",
       "Only for lightweight one-off tasks",
       "async delegate_task",
       "target.projectId",
     ])
       assert.include(note, rule);
+  }),
+);
+
+it.effect("Staff instructions distinguish no projects from explicit access to all projects", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const data = { projects: [], tasks: [], references: [], exchanges: [], checks: 0 };
+    assert.include(projectChatNote({}, data, now), "No projects are attached");
+    assert.include(
+      projectChatNote({}, { ...data, projectScope: "all" }, now),
+      "across all projects",
+    );
   }),
 );
 
