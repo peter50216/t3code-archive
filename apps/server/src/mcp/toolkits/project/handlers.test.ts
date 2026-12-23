@@ -3,7 +3,6 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
   CommandId,
   EnvironmentId,
   EventId,
@@ -1257,22 +1256,23 @@ it.effect("concurrent requests create one empty project chat and replace it afte
         commandId: CommandId.make("set-focus"),
         projectChat: { focus: "Prepare the release" },
       });
-      const chief = { projectId: CHIEF_OF_STAFF_PROJECT_ID };
-      const ensureChief = () => call("t3_project_chat_ensure", chief);
-      const chats = yield* Effect.all([ensureChief(), ensureChief()], { concurrency: "unbounded" });
-      const resultsChief = chats.map((chat) => chat.at(-1)!.result);
-      expect(resultsChief).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ ...chief, created: true }),
-          expect.objectContaining({ ...chief, created: false }),
-        ]),
-      );
-      const created = resultsChief.find((result) => "created" in result && result.created);
-      if (!created || !("threadId" in created)) return yield* Effect.die("Missing Chief chat");
-      const { thread } = yield* orchestrator.getThreadProjection(created.threadId);
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
         Effect.provideContext(built),
       );
+      const staff = { projectId: yield* folders.createStaffProject({ title: "Release" }) };
+      const ensureStaff = () => call("t3_project_chat_ensure", staff);
+      const chats = yield* Effect.all([ensureStaff(), ensureStaff()], { concurrency: "unbounded" });
+      const resultsStaff = chats.map((chat) => chat.at(-1)!.result);
+      expect(resultsStaff).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ ...staff, created: true }),
+          expect.objectContaining({ ...staff, created: false }),
+        ]),
+      );
+      const created = resultsStaff.find((result) => "created" in result && result.created);
+      if (!created || !("threadId" in created)) return yield* Effect.die("Missing Staff chat");
+      const { thread } = yield* orchestrator.getThreadProjection(created.threadId);
+      yield* folders.createStaffProject({ title: "Planning" });
       yield* folders.ensureScratchProject;
       const scratch = Option.getOrThrow(yield* folders.scratchRoot);
       const store = yield* ProjectionStore.ProjectionStoreV2.pipe(Effect.provideContext(built));
@@ -1291,6 +1291,10 @@ it.effect("concurrent requests create one empty project chat and replace it afte
           pendingQuestions: 0,
         },
       ]);
+      const scoped = (ids: readonly ProjectId[]) =>
+        store.projectChatRecords(thread, { ordinal: 1 }, null, [scratch, scratch], ids);
+      expect((yield* scoped([staff.projectId, ProjectId.make("missing")])).projects).toEqual([]);
+      expect((yield* scoped([projectId])).projects).toEqual(records.projects);
       const missing = yield* call("t3_project_chat_ensure", {
         projectId: ProjectId.make("missing"),
       });

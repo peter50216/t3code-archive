@@ -1,4 +1,4 @@
-import { CHIEF_OF_STAFF_PROJECT_ID } from "@t3tools/contracts";
+import { isStaffProjectId } from "@t3tools/contracts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import { projectChatNote } from "./projectChat.ts";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
@@ -2115,39 +2115,48 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
-      const projectContext =
-        projection.thread.projectChat &&
+      const projectChat = projection.thread.projectChat;
+      const needsProjectContext =
+        projectChat &&
         !slashCommand &&
         !goalCommand &&
         !compactionMessageIds().has(run.userMessageId) &&
-        run.restartContinuationOfRunId === undefined
-          ? projectChatNote(
-              projection.thread.projectChat,
-              yield* projectionStore.projectChatRecords(
-                projection.thread,
-                run,
-                run.freshContext || previous == null
-                  ? null
-                  : DateTime.formatIso(previous.requestedAt),
-                projection.thread.projectId === CHIEF_OF_STAFF_PROJECT_ID
-                  ? [
-                      scratchRoot,
-                      yield* fileSystem
-                        .realPath(scratchRoot)
-                        .pipe(Effect.orElseSucceed(() => scratchRoot)),
-                    ]
-                  : undefined,
-              ),
-              yield* DateTime.now,
-              yield* serverSettings.getSettings.pipe(
-                Effect.map(
-                  (settings) =>
-                    settings.projectSettingsOverrides[projection.thread.projectId]?.projectMemory,
-                ),
-                Effect.orElseSucceed(() => undefined),
-              ),
-            )
-          : "";
+        run.restartContinuationOfRunId === undefined;
+      const staff = isStaffProjectId(projection.thread.projectId);
+      const overrides = needsProjectContext
+        ? yield* serverSettings.getSettings.pipe(
+            Effect.map(
+              (settings) => settings.projectSettingsOverrides[projection.thread.projectId],
+            ),
+            // An unavailable scope must not expand a Staff brief to all projects.
+            Effect.catch((cause) =>
+              staff ? Effect.fail(new ProviderTurnStartError({ runId, cause })) : Effect.undefined,
+            ),
+          )
+        : undefined;
+      const projectContext = needsProjectContext
+        ? projectChatNote(
+            projectChat,
+            yield* projectionStore.projectChatRecords(
+              projection.thread,
+              run,
+              run.freshContext || previous == null
+                ? null
+                : DateTime.formatIso(previous.requestedAt),
+              staff
+                ? [
+                    scratchRoot,
+                    yield* fileSystem
+                      .realPath(scratchRoot)
+                      .pipe(Effect.orElseSucceed(() => scratchRoot)),
+                  ]
+                : undefined,
+              overrides?.scopedProjectIds,
+            ),
+            yield* DateTime.now,
+            overrides?.projectMemory,
+          )
+        : "";
       const turnContext = [
         projectContext,
         !compactionMessageIds().has(run.userMessageId) &&

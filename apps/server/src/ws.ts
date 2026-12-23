@@ -1,5 +1,4 @@
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -4609,19 +4608,40 @@ const layerWsRpc = (
                   Effect.ignoreCause({ log: true }),
                 ),
             }),
-          [WS_METHODS.projectsEnsureChiefOfStaffChat]: Effect.fn("Projects.ensureChiefOfStaffChat")(
-            function* () {
-              const projectId = CHIEF_OF_STAFF_PROJECT_ID;
-              const result = yield* orchestrationEngine.ensureProjectChat({
-                projectId,
-                commandId: yield* serverCommandId("chief-of-staff"),
-                runtimeMode: "full-access",
-                interactionMode: "default",
-              });
-              return { projectId, ...result };
+          [WS_METHODS.projectsCreateStaff]: Effect.fn("Projects.createStaff")(
+            function* (input) {
+              const projectId = yield* managedFolders.createStaffProject(input);
+              const { threadId } = yield* orchestrationEngine
+                .ensureProjectChat({
+                  projectId,
+                  commandId: yield* serverCommandId("staff-chat"),
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                })
+                .pipe(
+                  Effect.onError(() =>
+                    projectService
+                      .delete({
+                        projectId,
+                        commandId: CommandId.make("server:staff:rollback:" + projectId),
+                      })
+                      .pipe(Effect.ignore({ log: true })),
+                  ),
+                );
+              return { projectId, threadId };
             },
-            Effect.provideService(ManagedProjectFolders.ManagedProjectFolders, managedFolders),
             Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+            Effect.mapError(
+              (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
+            ),
+          ),
+          [WS_METHODS.projectsUpdateStaffScope]: Effect.fn("Projects.updateStaffScope")(
+            function* (input) {
+              yield* projectService.update({
+                ...input,
+                commandId: yield* serverCommandId("staff-scope"),
+              });
+            },
             Effect.mapError(
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),

@@ -5,8 +5,7 @@ import {
   selectProjectChatModel,
 } from "@t3tools/shared/usageLimits";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
-import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
-import { CHIEF_OF_STAFF_PROJECT_ID } from "@t3tools/contracts";
+import { isStaffProjectId } from "@t3tools/contracts";
 import { projectChatHandoff } from "./projectChat.ts";
 import { graphemePrefix, graphemeSegmenter } from "@t3tools/shared/graphemes";
 
@@ -528,7 +527,7 @@ export interface OrchestratorV2DispatchResult {
 
 export class ProjectChatUnavailable extends Schema.TaggedError<ProjectChatUnavailable>()(
   "ProjectChatUnavailable",
-  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
+  { message: Schema.String },
 ) {}
 
 export interface OrchestratorV2Shape {
@@ -550,7 +549,7 @@ export interface OrchestratorV2Shape {
   }) => Effect.Effect<
     { readonly threadId: ThreadId; readonly created: boolean },
     OrchestratorV2Error | ProjectChatUnavailable,
-    ProviderRegistry | ManagedProjectFolders
+    ProviderRegistry
   >;
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
@@ -21675,17 +21674,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* projectChatLocks.withLock(
         projectId,
         Effect.gen(function* () {
-          if (projectId === CHIEF_OF_STAFF_PROJECT_ID) {
-            yield* (yield* ManagedProjectFolders).ensureChiefProject.pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProjectChatUnavailable({
-                    cause,
-                    message: "The Chief of Staff needs a dedicated folder outside Git.",
-                  }),
-              ),
-            );
-          }
           const project = yield* projects.get(projectId).pipe(mapDispatchError(create));
           if (Option.isNone(project) || project.value.deletedAt !== null)
             return yield* new ProjectChatUnavailable({ message: "The project was not found." });
@@ -21723,12 +21711,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             [ensuredProjectChat]: true,
             projectId,
             threadId,
-            title:
-              projectId === CHIEF_OF_STAFF_PROJECT_ID
-                ? "Chief of Staff"
-                : project.value.title.trim()
-                  ? `${project.value.title.trim()} · Project chat`
-                  : "Project chat",
+            title: isStaffProjectId(projectId)
+              ? project.value.title
+              : project.value.title.trim()
+                ? `${project.value.title.trim()} · Project chat`
+                : "Project chat",
             modelSelection,
             runtimeMode: isRuntimeModeAbove(defaultRuntimeMode, input.runtimeMode)
               ? input.runtimeMode

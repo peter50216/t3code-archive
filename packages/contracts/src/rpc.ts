@@ -326,7 +326,9 @@ import {
   ProjectCreateNewResult,
   ProjectCreateFromThreadInput,
   ProjectCreateFromThreadResult,
-  ProjectEnsureChiefOfStaffChatResult,
+  ProjectCreateStaffInput,
+  ProjectCreateStaffResult,
+  ProjectUpdateStaffScopeInput,
   ProjectEnsureScratchResult,
   ProjectListEntriesError,
   ProjectListEntriesInput,
@@ -558,7 +560,8 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
-  projectsEnsureChiefOfStaffChat: "projects.ensureChiefOfStaffChat",
+  projectsCreateStaff: "projects.createStaff",
+  projectsUpdateStaffScope: "projects.updateStaffScope",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
@@ -1876,9 +1879,15 @@ const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   error: Schema.Union([ProjectMutationError, EnvironmentAuthorizationError]),
 });
 
-const WsProjectsEnsureChiefOfStaffChatRpc = Rpc.make(WS_METHODS.projectsEnsureChiefOfStaffChat, {
-  payload: Schema.Struct({}),
-  success: ProjectEnsureChiefOfStaffChatResult,
+const WsProjectsCreateStaffRpc = Rpc.make(WS_METHODS.projectsCreateStaff, {
+  payload: ProjectCreateStaffInput,
+  success: ProjectCreateStaffResult,
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsUpdateStaffScopeRpc = Rpc.make(WS_METHODS.projectsUpdateStaffScope, {
+  payload: ProjectUpdateStaffScopeInput,
+  success: Schema.Void,
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
@@ -3011,7 +3020,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsReadFileRpc,
   WsProjectsSearchContentsRpc,
   WsProjectsSearchEntriesRpc,
-  WsProjectsEnsureChiefOfStaffChatRpc,
+  WsProjectsCreateStaffRpc,
+  WsProjectsUpdateStaffScopeRpc,
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,

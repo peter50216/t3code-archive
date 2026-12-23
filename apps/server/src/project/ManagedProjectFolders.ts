@@ -1,5 +1,6 @@
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
+  STAFF_PROJECT_ID_PREFIX,
+  type ProjectCreateStaffInput,
   CommandId,
   GitCommandError,
   type GitManagerServiceError,
@@ -117,7 +118,9 @@ export class ManagedProjectFolders extends Context.Service<
     readonly scratchRoot: Effect.Effect<Option.Option<string>>;
     /** Like scratchRoot, but waits out failed Git checks until Git answers. */
     readonly settledScratchRoot: Effect.Effect<Option.Option<string>>;
-    readonly ensureChiefProject: Effect.Effect<void, NamedProjectError>;
+    readonly createStaffProject: (
+      input: ProjectCreateStaffInput,
+    ) => Effect.Effect<ProjectId, NamedProjectError>;
     readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     readonly folderForThread: (input: {
@@ -327,32 +330,36 @@ const make = Effect.gen(function* () {
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError((cause) => new ScratchFolderError({ folder, cause })));
 
-  const ensureChiefProject = Effect.gen(function* () {
-    const workspaceRoot = ProjectService.chiefFolderRoot(config.baseDir, path);
-    const folderError = (cause: unknown) =>
-      new NamedProjectFolderError({ folder: workspaceRoot, cause });
-    yield* fileSystem
-      .makeDirectory(workspaceRoot, { recursive: true })
-      .pipe(Effect.mapError(folderError));
-    const stat = yield* fileSystem.lstat(workspaceRoot).pipe(Effect.mapError(folderError));
+  const createStaffProject = Effect.fn("ManagedProjectFolders.createStaffProject")(function* (
+    input: ProjectCreateStaffInput,
+  ) {
+    const root = ProjectService.staffFolderRoot(config.baseDir, path);
+    const folderError = (cause: unknown) => new NamedProjectFolderError({ folder: root, cause });
+    const id = yield* random.uuidV4().pipe(Effect.mapError(folderError));
+    const projectId = ProjectId.make(STAFF_PROJECT_ID_PREFIX + id);
+    const workspaceRoot = path.join(root, id);
+    yield* fileSystem.makeDirectory(root, { recursive: true }).pipe(Effect.mapError(folderError));
+    const stat = yield* fileSystem.lstat(root).pipe(Effect.mapError(folderError));
     if (stat.type !== "Directory") return yield* folderError("Expected a dedicated directory.");
-    const repository = yield* gitWorkflow.repositoryRoot(workspaceRoot).pipe(
+    const repository = yield* gitWorkflow.repositoryRoot(root).pipe(
       Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
       Effect.mapError(folderError),
     );
-    if (repository !== null)
-      return yield* folderError("The Chief of Staff folder is inside a repository.");
-    const { project } = yield* projects
-      .bootstrap({
-        [ProjectService.managedChief]: true,
-        projectId: CHIEF_OF_STAFF_PROJECT_ID,
-        commandId: CommandId.make("server:chief-of-staff:bootstrap"),
-        title: "Chief of Staff",
+    if (repository !== null) return yield* folderError("The Staff folder is inside a repository.");
+    yield* fileSystem.makeDirectory(workspaceRoot).pipe(Effect.mapError(folderError));
+    yield* projects
+      .create({
+        ...input,
+        [ProjectService.managedStaff]: true,
+        projectId,
+        commandId: CommandId.make("server:staff:create:" + id),
         workspaceRoot,
       })
-      .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })));
-    if (project.id !== CHIEF_OF_STAFF_PROJECT_ID)
-      return yield* folderError("Another project owns the Chief of Staff folder.");
+      .pipe(
+        Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
+        Effect.onError(() => fileSystem.remove(workspaceRoot).pipe(Effect.ignore)),
+      );
+    return projectId;
   });
 
   const ensureScratchProject: ManagedProjectFolders["Service"]["ensureScratchProject"] = Effect.gen(
@@ -568,7 +575,7 @@ const make = Effect.gen(function* () {
   return ManagedProjectFolders.of({
     scratchRoot,
     settledScratchRoot,
-    ensureChiefProject,
+    createStaffProject,
     ensureScratchProject,
     isScratchProject,
     folderForThread,

@@ -1,6 +1,6 @@
 import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
+  isStaffProjectId,
   repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
   type EnvironmentId,
@@ -398,7 +398,7 @@ export function pickableProjectGroups<
 export function isPickableProjectMember(
   member: Pick<EnvironmentProject, "archivedAt"> & { readonly id: string },
 ): boolean {
-  return member.id !== CHIEF_OF_STAFF_PROJECT_ID && member.archivedAt == null;
+  return !isStaffProjectId(member.id) && member.archivedAt == null;
 }
 
 function projectFreshnessTime(project: EnvironmentProject): number {
@@ -455,7 +455,7 @@ function resolvePhysicalProjects<TProject extends EnvironmentProject>(
 ): Map<string, ResolvedPhysicalProject<TProject>> {
   const projectsByPhysicalKey = new Map<string, TProject[]>();
   for (const project of projects) {
-    if (project.id === CHIEF_OF_STAFF_PROJECT_ID) continue;
+    if (isStaffProjectId(project.id)) continue;
     const physicalProjectKey = derivePhysicalProjectKey(project);
     const existing = projectsByPhysicalKey.get(physicalProjectKey);
     if (existing) {
@@ -518,7 +518,7 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
   const projectRefsByLogicalKey = new Map<string, ScopedProjectRef[]>();
   const seenProjectRefs = new Set<string>();
   for (const project of input.projects) {
-    if (project.id === CHIEF_OF_STAFF_PROJECT_ID) continue;
+    if (isStaffProjectId(project.id)) continue;
     const physicalProjectKey = derivePhysicalProjectKey(project);
     const logicalKey =
       resolvedPhysicalProjects.get(physicalProjectKey)?.logicalKey ??

@@ -1,17 +1,13 @@
-import {
-  CHIEF_OF_STAFF_PROJECT_ID,
-  EnvironmentId,
-  ProjectId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type ServerConfig } from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import { createEnvironmentProjectAtoms } from "./projectEntities.ts";
-import { v2Project, v2ShellSnapshot } from "./orchestrationV2TestFixtures.ts";
+import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
+const staffId = ProjectId.make("t3:staff:one");
 const environmentId = EnvironmentId.make("local");
 const remoteEnvironmentId = EnvironmentId.make("remote");
 
@@ -19,8 +15,10 @@ function makeHarness(withConfig = true) {
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make({
       ...v2ShellSnapshot,
+      threads: [{ ...v2ThreadShell, projectId: staffId, projectChat: {} }],
       projects: [
-        { ...v2Project, id: CHIEF_OF_STAFF_PROJECT_ID },
+        { ...v2Project, id: ProjectId.make("t3:staff:two") },
+        { ...v2Project, id: staffId },
         { ...v2Project, title: "No project" },
         {
           ...v2Project,
@@ -32,7 +30,13 @@ function makeHarness(withConfig = true) {
     }),
   );
   const configAtom = Atom.family((_environmentId: EnvironmentId) =>
-    Atom.make<(Pick<ServerConfig, "scratchWorkspaceRoot"> & { revision?: number }) | null>(null),
+    Atom.make<
+      | (Pick<ServerConfig, "scratchWorkspaceRoot"> & {
+          revision?: number;
+          settings?: Pick<ServerConfig["settings"], "projectSettingsOverrides">;
+        })
+      | null
+    >(null),
   );
   const catalogValueAtom = Atom.make({
     isReady: true,
@@ -65,16 +69,25 @@ describe("project scratch identity", () => {
     const { registry, projects, configAtom, snapshotAtom } = makeHarness();
     try {
       const initial = registry.get(projects.projectsAtom);
-      expect(initial.some((project) => project.id === CHIEF_OF_STAFF_PROJECT_ID)).toBe(false);
-      expect(registry.get(projects.chiefOfStaffProjectAtom(environmentId))?.id).toBe(
-        CHIEF_OF_STAFF_PROJECT_ID,
-      );
+      expect(initial.some((project) => project.id === staffId)).toBe(false);
+      expect(
+        registry.get(projects.staffProjectsAtom(environmentId)).map((project) => project.id),
+      ).toEqual(["t3:staff:two", staffId]);
+      const ref = { environmentId, projectId: staffId };
+      expect(registry.get(projects.staffThreadIdAtom(ref))).toBe(v2ThreadShell.id);
+      expect(
+        registry.get(
+          projects.staffThreadIdAtom({ environmentId, projectId: ProjectId.make("t3:staff:two") }),
+        ),
+      ).toBeNull();
       const source = registry.get(snapshotAtom(environmentId));
       registry.set(configAtom(environmentId), {
+        settings: { projectSettingsOverrides: { [staffId]: { scopedProjectIds: [v2Project.id] } } },
         scratchWorkspaceRoot: `${v2Project.workspaceRoot}/`,
       });
       const next = registry.get(projects.projectsAtom);
 
+      expect(registry.get(projects.staffScopedProjectIdsAtom(ref))).toEqual([v2Project.id]);
       expect(next[0]?.isScratch).toBe(true);
       expect(next[0]).not.toBe(initial[0]);
       expect(next.slice(1)).toEqual(initial.slice(1));

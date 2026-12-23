@@ -1,5 +1,6 @@
 import {
   isListedThreadLineage,
+  isStaffProjectId,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
@@ -30,7 +31,12 @@ export function matchComposerProjectItems(input: {
   const exact: ComposerProjectCandidate[] = [];
   const partial: ComposerProjectCandidate[] = [];
   for (const project of input.projects) {
-    if (project.environmentId !== input.environmentId || project.archivedAt || project.isScratch)
+    if (
+      project.environmentId !== input.environmentId ||
+      project.archivedAt ||
+      project.isScratch ||
+      isStaffProjectId(project.id)
+    )
       continue;
     const title = foldSearchQuery(project.title);
     // Match the project's own folder; its parent folders are shared with every other project.

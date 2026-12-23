@@ -1,7 +1,6 @@
 import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
   clampedPositiveInt,
   GitRefName,
   NonNegativeInt,
@@ -100,7 +99,7 @@ const ProjectReadTool = Tool.make("t3_project_read", {
   .annotate(Tool.Destructive, false);
 const ProjectChatEnsureTool = Tool.make("t3_project_chat_ensure", {
   ...shared,
-  description: `Get or create a local project chat. Use ${CHIEF_OF_STAFF_PROJECT_ID} for the Chief. Starts no turn. Cite \`link\`.`,
+  description: `Get or create the chat for an existing local project or Topic Staff. Starts no turn. Cite \`link\`.`,
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -111,12 +110,7 @@ const ProjectChatEnsureTool = Tool.make("t3_project_chat_ensure", {
     link: Schema.String,
     created: Schema.Boolean,
   }),
-  dependencies: [
-    ...shared.dependencies,
-    OrchestratorV2,
-    ProviderRegistry.ProviderRegistry,
-    ManagedProjectFolders.ManagedProjectFolders,
-  ],
+  dependencies: [...shared.dependencies, OrchestratorV2, ProviderRegistry.ProviderRegistry],
 })
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);

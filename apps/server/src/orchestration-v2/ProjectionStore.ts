@@ -1,5 +1,6 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
+  STAFF_PROJECT_ID_PREFIX,
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
@@ -993,6 +994,7 @@ export interface ProjectionStoreV2Shape {
     run: Pick<OrchestrationV2Run, "ordinal" | "projectChatHandoff">,
     since: string | null,
     scratchRoots?: readonly [string, string],
+    scopedProjectIds?: readonly ProjectId[],
   ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
   readonly findProjectChat: (
     projectId: ProjectId,
@@ -14146,7 +14148,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const projectChatRecords: ProjectionStoreV2Shape["projectChatRecords"] = Effect.fn(
       "ProjectionStore.projectChatRecords",
     )(
-      function* (thread, run, since, scratchRoots) {
+      function* (thread, run, since, scratchRoots, scopedProjectIds) {
         const projects =
           scratchRoots === undefined
             ? undefined
@@ -14164,7 +14166,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             FROM projection_projects p
             LEFT JOIN orchestration_v2_projection_threads t ON t.project_id = p.project_id
               AND t.archived_at IS NULL AND t.deleted_at IS NULL
-            WHERE p.deleted_at IS NULL AND p.archived_at IS NULL AND p.project_id != ${thread.projectId}
+            WHERE p.deleted_at IS NULL AND p.archived_at IS NULL AND p.project_id NOT GLOB ${STAFF_PROJECT_ID_PREFIX + "*"}
+              ${scopedProjectIds?.length ? sql`AND p.project_id IN (SELECT value FROM json_each(${encodeIdList(scopedProjectIds)}))` : sql``}
               AND p.workspace_root NOT IN (${scratchRoots[0]}, ${scratchRoots[1]})
             GROUP BY p.project_id
             ORDER BY "pendingQuestions" DESC, "activeWork" DESC, max(t.updated_at) DESC, p.project_id
@@ -14236,7 +14239,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND json_extract(schedule_json, '$.type') IN ('interval', 'fixed_time')
         `;
         return {
-          ...(projects === undefined ? {} : { projects }),
+          ...(projects === undefined ? {} : { projects, scoped: !!scopedProjectIds?.length }),
           exchanges,
           tasks,
           references,

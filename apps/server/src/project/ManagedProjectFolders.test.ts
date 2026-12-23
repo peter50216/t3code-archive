@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
+  isStaffProjectId,
   CommandId,
   ProjectId,
   ThreadId,
@@ -96,6 +96,7 @@ const withScratch = <A, E>(
     E,
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
+    | ServerSettings.ServerSettingsService
     | GitWorkflow.GitWorkflowService
     | NodeServices.NodeServices
     | Scope.Scope
@@ -119,14 +120,29 @@ const requireRoot = Effect.gen(function* () {
   return Option.getOrThrow(yield* scratch.scratchRoot);
 });
 
-it.effect("keeps the Chief separate from scratch and protects its project before deletion", () =>
+it.effect("isolates Staff folders and scopes through rename, archive and deletion", () =>
   withScratch(({ baseDir }) =>
     Effect.gen(function* () {
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const projects = yield* ProjectService.ProjectService;
-      const projectId = CHIEF_OF_STAFF_PROJECT_ID;
+      const target = ProjectId.make("target");
+      const projectId = yield* folders.createStaffProject({
+        title: "Release",
+        scopedProjectIds: [target],
+      });
+      const otherId = yield* folders.createStaffProject({ title: "Planning" });
+      assert.isTrue(isStaffProjectId(projectId));
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const scope = settings.getSettings.pipe(
+        Effect.map((value) => value.projectSettingsOverrides[projectId]?.scopedProjectIds),
+      );
+      assert.deepEqual(yield* scope, [target]);
       const commandId = CommandId.make("ordinary");
-      const workspaceRoot = (yield* Path.Path).join(baseDir, "chief-of-staff");
+      const { workspaceRoot } = Option.getOrThrow(yield* projects.getById(projectId));
+      assert.notEqual(
+        workspaceRoot,
+        Option.getOrThrow(yield* projects.getById(otherId)).workspaceRoot,
+      );
       const input = { commandId, projectId };
       assert.equal(
         (yield* Effect.flip(projects.create({ ...input, workspaceRoot, title: "Other" })))._tag,
@@ -141,27 +157,38 @@ it.effect("keeps the Chief separate from scratch and protects its project before
       };
       assert.equal((yield* Effect.flip(projects.create(other)))._tag, "ProjectInvalidError");
       const scratch = yield* folders.ensureScratchProject;
-      yield* folders.ensureChiefProject;
-      yield* folders.ensureChiefProject;
       assert.notEqual(scratch.projectId, projectId);
-      for (const patch of [
-        { title: "Other" },
-        { workspaceRoot: baseDir },
-        { trackedFolders: [] },
-        { archived: true },
-      ]) {
+      assert.equal(
+        (yield* Effect.flip(
+          projects.update({ commandId, projectId: scratch.projectId, scopedProjectIds: [target] }),
+        ))._tag,
+        "ProjectInvalidError",
+      );
+      for (const patch of [{ workspaceRoot: baseDir }, { trackedFolders: [] }]) {
         assert.equal(
           (yield* Effect.flip(projects.update({ ...input, ...patch })))._tag,
           "ProjectInvalidError",
         );
       }
-      assert.equal(
-        (yield* Effect.flip(projects.delete({ ...input, force: true })))._tag,
-        "ProjectInvalidError",
-      );
-      const chief = Option.getOrThrow(yield* projects.getById(projectId));
-      assert.equal(chief.workspaceRoot, workspaceRoot);
-      assert.deepEqual(chief.trackedFolders, []);
+      yield* projects.update({
+        projectId,
+        commandId: CommandId.make("scope"),
+        scopedProjectIds: [],
+      });
+      assert.isUndefined(yield* scope);
+      const renamed = yield* projects.update({
+        ...input,
+        title: "Renamed",
+        archived: true,
+        scopedProjectIds: [target],
+      });
+      assert.equal(renamed.title, "Renamed");
+      assert.deepEqual(renamed.trackedFolders, []);
+      assert.deepEqual(yield* scope, [target]);
+      yield* projects.delete({ projectId, commandId: CommandId.make("delete"), force: true });
+      assert.isUndefined(yield* scope);
+      assert.isFalse(yield* (yield* FileSystem.FileSystem).exists(workspaceRoot));
+      assert.isTrue(Option.isSome(yield* projects.getById(otherId)));
     }),
   ),
 );

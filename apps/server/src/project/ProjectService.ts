@@ -1,7 +1,7 @@
 import { applyProjectMemoryMutation } from "@t3tools/shared/projectSettings";
 import { ProjectMemory, ProjectModelRole } from "@t3tools/contracts";
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
+  isStaffProjectId,
   CommandId,
   isListedThreadLineage,
   type OrchestrationProjectShell,
@@ -17,7 +17,11 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
-import { isWslSharePath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import {
+  isSameOrInsideProjectPath,
+  isWslSharePath,
+  normalizeProjectPathForComparison,
+} from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -62,23 +66,24 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
 const isProjectMemory = Schema.is(ProjectMemory);
 
-export const chiefFolderRoot = (baseDir: string, path: Path.Path) =>
-  path.resolve(baseDir, "chief-of-staff");
-export const managedChief = Symbol("managedChief");
+export const staffFolderRoot = (baseDir: string, path: Path.Path) => path.resolve(baseDir, "staff");
+export const managedStaff = Symbol("managedStaff");
 
-const chiefProtected = () =>
+const staffProtected = (projectId: ProjectId) =>
   new ProjectInvalidError({
-    projectId: CHIEF_OF_STAFF_PROJECT_ID,
-    detail: "The server manages the Chief of Staff project.",
+    projectId,
+    detail: "The server manages Staff workspaces.",
   });
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
-  readonly [managedChief]?: true;
+  readonly [managedStaff]?: true;
+  readonly scopedProjectIds?: readonly ProjectId[] | undefined;
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
 }
 
 export interface ProjectUpdateInput extends ProjectUpdatePayload {
+  readonly scopedProjectIds?: readonly ProjectId[] | undefined;
   readonly expectedMissingWorkspaceRoot?: string;
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
@@ -237,8 +242,8 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const chiefRoot = normalizeProjectPathForComparison(
-    chiefFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path),
+  const staffRoot = normalizeProjectPathForComparison(
+    staffFolderRoot((yield* ServerConfig.ServerConfig).baseDir, path),
   );
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
@@ -280,7 +285,7 @@ export const make = Effect.gen(function* () {
   const syncFolders = Effect.fn("ProjectService.syncFolders")(function* (
     row: ProjectStore.ProjectRow,
   ) {
-    if (row.projectId === CHIEF_OF_STAFF_PROJECT_ID) return;
+    if (isStaffProjectId(row.projectId)) return;
     const now = yield* Clock.currentTimeMillis;
     // A pending filesystem read can outlive the refresh interval and still hold a libuv worker.
     if ((folderSyncDue.get(row.projectId) ?? 0) > now || scanningRoots.has(row.workspaceRoot))
@@ -359,11 +364,8 @@ export const make = Effect.gen(function* () {
     projectId: ProjectId,
     workspaceRoot: string,
   ) {
-    if (
-      projectId !== CHIEF_OF_STAFF_PROJECT_ID &&
-      normalizeProjectPathForComparison(workspaceRoot) === chiefRoot
-    )
-      return yield* chiefProtected();
+    if (!isStaffProjectId(projectId) && isSameOrInsideProjectPath(staffRoot, workspaceRoot))
+      return yield* staffProtected(projectId);
     if (!(yield* isWorktreeContainer(workspaceRoot))) return;
     return yield* new ProjectInvalidError({
       projectId,
@@ -383,7 +385,7 @@ export const make = Effect.gen(function* () {
     folders: ReadonlyArray<ProjectTrackedFolder>,
     known: ReadonlyArray<ProjectTrackedFolder> = [],
   ) {
-    if (projectId === CHIEF_OF_STAFF_PROJECT_ID) return [];
+    if (isStaffProjectId(projectId)) return [];
     const invalid = (detail: string) => Effect.fail(new ProjectInvalidError({ projectId, detail }));
     const realPath = (target: string) =>
       fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => target));
@@ -628,6 +630,7 @@ export const make = Effect.gen(function* () {
     input: Pick<
       ProjectUpdateInput,
       | "commandId"
+      | "scopedProjectIds"
       | "projectMemory"
       | "projectRoleModels"
       | "scripts"
@@ -636,6 +639,7 @@ export const make = Effect.gen(function* () {
       | "autoPull"
     >,
   ) =>
+    input.scopedProjectIds === undefined &&
     input.projectMemory === undefined &&
     input.projectRoleModels === undefined &&
     input.scripts === undefined &&
@@ -660,6 +664,11 @@ export const make = Effect.gen(function* () {
               projectId,
               (current) => {
                 const entry = { ...current, ...patch };
+                if (input.scopedProjectIds !== undefined) {
+                  if (input.scopedProjectIds.length)
+                    entry.scopedProjectIds = [...new Set(input.scopedProjectIds)];
+                  else delete entry.scopedProjectIds;
+                }
                 if (input.projectMemory) {
                   const memory = applyProjectMemoryMutation(
                     current?.projectMemory,
@@ -704,8 +713,13 @@ export const make = Effect.gen(function* () {
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
-      if (input.projectId === CHIEF_OF_STAFF_PROJECT_ID && !input[managedChief])
-        return yield* chiefProtected();
+      if (
+        !input[managedStaff] &&
+        (isStaffProjectId(input.projectId) ||
+          input.scopedProjectIds !== undefined ||
+          isSameOrInsideProjectPath(staffRoot, path.resolve(input.workspaceRoot.trim())))
+      )
+        return yield* staffProtected(input.projectId);
       yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
       const workspaceRoot = yield* normalizeWorkspaceRoot({
         projectId: input.projectId,
@@ -735,6 +749,7 @@ export const make = Effect.gen(function* () {
         saveProjectSettings(input.projectId, {
           commandId: input.commandId,
           scripts: input.scripts,
+          scopedProjectIds: input.scopedProjectIds,
           defaultModelSelection: input.defaultModelSelection,
         }),
       );
@@ -750,15 +765,18 @@ export const make = Effect.gen(function* () {
         return yield* new ProjectNotFoundError({ projectId: input.projectId });
       }
       if (
-        input.projectId === CHIEF_OF_STAFF_PROJECT_ID &&
-        (input.title !== undefined ||
-          input.workspaceRoot !== undefined ||
-          input.archived !== undefined ||
+        isStaffProjectId(input.projectId) &&
+        (input.workspaceRoot !== undefined ||
           input.trackedFolders !== undefined ||
           input.trackFolders !== undefined ||
           input.untrackFolders !== undefined)
       )
-        return yield* chiefProtected();
+        return yield* staffProtected(input.projectId);
+      if (input.scopedProjectIds !== undefined && !isStaffProjectId(input.projectId))
+        return yield* new ProjectInvalidError({
+          projectId: input.projectId,
+          detail: "Only a Staff can have a project scope.",
+        });
       const previousRoot = existing.value.workspaceRoot;
       if (input.workspaceRoot !== undefined && input.workspaceRoot !== previousRoot) {
         yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
@@ -1030,7 +1048,6 @@ export const make = Effect.gen(function* () {
   const deleteProject: ProjectService["Service"]["delete"] = Effect.fn("ProjectService.delete")(
     function* (input) {
       const { projectId } = input;
-      if (projectId === CHIEF_OF_STAFF_PROJECT_ID) return yield* chiefProtected();
       // Read deleted rows so retries replay receipts and other command ids fail as not found.
       const existing = yield* readRow(projectId, { includeDeleted: true });
       if (Option.isNone(existing)) {
@@ -1044,6 +1061,16 @@ export const make = Effect.gen(function* () {
       yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
       if (isFirstDelete) {
         yield* clearProjectSettingsOverrides(projectId);
+        if (
+          isStaffProjectId(projectId) &&
+          normalizeProjectPathForComparison(path.dirname(existing.value.workspaceRoot)) ===
+            staffRoot
+        ) {
+          // Keep any files the user put in this directory.
+          yield* fileSystem
+            .remove(existing.value.workspaceRoot, { force: true })
+            .pipe(Effect.ignore);
+        }
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
       return yield* readCommitted(projectId);
@@ -1102,7 +1129,7 @@ export const make = Effect.gen(function* () {
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
     function* ({ cursor, limit }) {
       const rows = (yield* listRows).filter(
-        (project) => project.deletedAt === null && project.projectId !== CHIEF_OF_STAFF_PROJECT_ID,
+        (project) => project.deletedAt === null && !isStaffProjectId(project.projectId),
       );
       const projects = yield* Effect.forEach(
         rows.slice(cursor, cursor + limit),

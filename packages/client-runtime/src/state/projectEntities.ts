@@ -1,4 +1,4 @@
-import { CHIEF_OF_STAFF_PROJECT_ID } from "@t3tools/contracts";
+import { isStaffProjectId } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationProjectShell,
@@ -16,6 +16,7 @@ import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connectio
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "./entities.ts";
 
 const EMPTY_PROJECTS: ReadonlyArray<OrchestrationProjectShell> = Object.freeze([]);
+const EMPTY_SCOPE: readonly ProjectId[] = Object.freeze([]);
 const EMPTY_PROJECT_INDEX: ReadonlyMap<ProjectId, OrchestrationProjectShell> = new Map();
 
 export function createEnvironmentProjectAtoms(input: {
@@ -23,9 +24,12 @@ export function createEnvironmentProjectAtoms(input: {
   readonly snapshotAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
-  readonly serverConfigValueAtom?: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<Pick<ServerConfig, "scratchWorkspaceRoot"> | null>;
+  readonly serverConfigValueAtom?: (environmentId: EnvironmentId) => Atom.Atom<
+    | (Pick<ServerConfig, "scratchWorkspaceRoot"> & {
+        readonly settings?: Pick<ServerConfig["settings"], "projectSettingsOverrides">;
+      })
+    | null
+  >;
 }) {
   const allProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
@@ -37,23 +41,40 @@ export function createEnvironmentProjectAtoms(input: {
   const environmentProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const projects = get(allProjectsAtom(environmentId));
-      return projects.some((project) => project.id === CHIEF_OF_STAFF_PROJECT_ID)
-        ? projects.filter((project) => project.id !== CHIEF_OF_STAFF_PROJECT_ID)
+      return projects.some((project) => isStaffProjectId(project.id))
+        ? projects.filter((project) => !isStaffProjectId(project.id))
         : projects;
     }),
   );
 
-  const chiefOfStaffThreadIdAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make(
-      (get) =>
-        get(input.snapshotAtom(environmentId))?.threads.find(
-          (thread) =>
-            thread.projectId === CHIEF_OF_STAFF_PROJECT_ID &&
-            thread.projectChat &&
-            thread.archivedAt == null,
-        )?.id ?? null,
+  const staffProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      get(allProjectsAtom(environmentId)).filter((project) => isStaffProjectId(project.id)),
     ),
   );
+
+  const staffThreadIdFamily = Atom.family((key: string) => {
+    const { environmentId, projectId } = parseProjectKey(key);
+    return Atom.make((get) =>
+      isStaffProjectId(projectId)
+        ? (get(input.snapshotAtom(environmentId))?.threads.find(
+            (thread) =>
+              thread.projectId === projectId && thread.projectChat && thread.archivedAt == null,
+          )?.id ?? null)
+        : null,
+    );
+  });
+
+  const staffScopeFamily = Atom.family((key: string) => {
+    const { environmentId, projectId } = parseProjectKey(key);
+    return Atom.make((get) =>
+      input.serverConfigValueAtom && isStaffProjectId(projectId)
+        ? (get(input.serverConfigValueAtom(environmentId))?.settings?.projectSettingsOverrides[
+            projectId
+          ]?.scopedProjectIds ?? EMPTY_SCOPE)
+        : EMPTY_SCOPE,
+    );
+  });
 
   const environmentProjectIndexAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyMap<ProjectId, OrchestrationProjectShell> => {
@@ -149,9 +170,9 @@ export function createEnvironmentProjectAtoms(input: {
   }).pipe(Atom.withLabel("environment-project-configs-ready"));
 
   return {
-    chiefOfStaffThreadIdAtom,
-    chiefOfStaffProjectAtom: (environmentId: EnvironmentId) =>
-      projectAtomFamily(projectKey({ environmentId, projectId: CHIEF_OF_STAFF_PROJECT_ID })),
+    staffProjectsAtom,
+    staffThreadIdAtom: (ref: ScopedProjectRef) => staffThreadIdFamily(projectKey(ref)),
+    staffScopedProjectIdsAtom: (ref: ScopedProjectRef) => staffScopeFamily(projectKey(ref)),
     environmentProjectsAtom,
     environmentProjectIndexAtom,
     environmentProjectRefsAtom,

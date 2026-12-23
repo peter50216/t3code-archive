@@ -20,15 +20,27 @@ import {
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
 
-// Each environment owns one Chief. The project ID survives event replay and shell compaction.
-export const CHIEF_OF_STAFF_PROJECT_ID = ProjectId.make("t3:chief-of-staff");
+export const STAFF_PROJECT_ID_PREFIX = "t3:staff:";
+export const isStaffProjectId = (projectId: string) =>
+  projectId.startsWith(STAFF_PROJECT_ID_PREFIX);
 
-export const ProjectEnsureChiefOfStaffChatResult = Schema.Struct({
+export const ProjectCreateStaffInput = Schema.Struct({
+  title: TrimmedNonEmptyString,
+  scopedProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+});
+export type ProjectCreateStaffInput = typeof ProjectCreateStaffInput.Type;
+
+export const ProjectCreateStaffResult = Schema.Struct({
   projectId: ProjectId,
   threadId: ThreadId,
-  created: Schema.Boolean,
 });
-export type ProjectEnsureChiefOfStaffChatResult = typeof ProjectEnsureChiefOfStaffChatResult.Type;
+export type ProjectCreateStaffResult = typeof ProjectCreateStaffResult.Type;
+
+export const ProjectUpdateStaffScopeInput = Schema.Struct({
+  projectId: ProjectId,
+  scopedProjectIds: Schema.Array(ProjectId),
+});
+export type ProjectUpdateStaffScopeInput = typeof ProjectUpdateStaffScopeInput.Type;
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;

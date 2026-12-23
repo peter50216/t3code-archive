@@ -1,5 +1,5 @@
 import {
-  CHIEF_OF_STAFF_PROJECT_ID,
+  isStaffProjectId,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
@@ -60,7 +60,7 @@ export function withoutScratchProjectScope(
 ): PullRequestListControls {
   return projects.some(
     (project) =>
-      (project.isScratch || project.id === CHIEF_OF_STAFF_PROJECT_ID) &&
+      (project.isScratch || isStaffProjectId(project.id)) &&
       project.id === controls.projectId &&
       project.environmentId === controls.projectEnvironmentId,
   )
@@ -82,14 +82,14 @@ export function pullRequestProjectChoices<
   },
 ) {
   const isSelected = (project: Project) =>
-    project.id !== CHIEF_OF_STAFF_PROJECT_ID &&
+    !isStaffProjectId(project.id) &&
     project.id === input.controls.projectId &&
     project.environmentId === input.controls.projectEnvironmentId;
   return pullRequestFilterProjects(
     projects.filter(
       (project) =>
         !project.isScratch &&
-        project.id !== CHIEF_OF_STAFF_PROJECT_ID &&
+        !isStaffProjectId(project.id) &&
         (input.environmentId === null || project.environmentId === input.environmentId) &&
         (input.servesPullRequests(project.environmentId) || isSelected(project)),
     ),
