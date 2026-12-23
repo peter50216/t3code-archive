@@ -9,7 +9,7 @@ import { memo, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { contextMenuSourceOf } from "../../contextMenuSource";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -129,6 +129,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         }}
         data-thread-move-over={dragOver ? "" : undefined}
         onClick={() => props.onToggle(group)}
+        onKeyDown={openContextMenuFromKeyboard}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(

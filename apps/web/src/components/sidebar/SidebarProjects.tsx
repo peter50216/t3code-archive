@@ -1,9 +1,16 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { groupProjects, projectStatuses, type ProjectStatus } from "../chat/projectStatus";
 import { ProjectStatusBadge } from "../chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
-import { isStaffProjectId, type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  isStaffProjectId,
+  type EnvironmentId,
+  type ContextMenuSource,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { T } from "gt-react";
@@ -81,12 +88,18 @@ export function useProjectChatGroups(
 export function SidebarProjects({
   groups,
   workerRows,
+  onContextMenu,
   environments,
   navigate,
   activeKey,
   dashboard,
   blocking,
 }: {
+  onContextMenu: (
+    ref: ScopedProjectRef,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
   workerRows: ReadonlyMap<string, ReactNode>;
   groups: ReturnType<typeof useProjectChatGroups>["groups"];
   environments: ReadonlyMap<EnvironmentId, string>;
@@ -127,6 +140,15 @@ export function SidebarProjects({
                   ref={active ? reveal : undefined}
                   isActive={active}
                   onClick={() => navigate(scopeThreadRef(chat.environmentId, chat.id))}
+                  onKeyDown={openContextMenuFromKeyboard}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    onContextMenu(
+                      scopeProjectRef(chat.environmentId, chat.projectId),
+                      { x: event.clientX, y: event.clientY },
+                      contextMenuSourceOf(event),
+                    );
+                  }}
                   title={chat.projectChat?.focus}
                 >
                   <MessagesSquareIcon />
