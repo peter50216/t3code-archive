@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { DEFAULT_QUICK_ANSWER_DELAY } from "../../hooks/useQuickAnswerDelay";
 import { textDirection } from "~/textDirection";
 import ChatMarkdown from "../ChatMarkdown";
+import { HtmlRenderFrame } from "../chat/HtmlRenderFrame";
 import { QuestionImages } from "../chat/PendingUserInputCard";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
@@ -91,6 +92,15 @@ export function QuickQuestion({
         <div className="space-y-1.5 text-muted-foreground">
           {question.explanation && (
             <ChatMarkdown text={question.explanation} cwd={cwd} threadRef={threadRef} />
+          )}
+          {question.htmlRender && (
+            <HtmlRenderFrame
+              key={question.htmlRender.attachmentId}
+              environmentId={threadRef.environmentId}
+              threadRef={threadRef}
+              htmlRender={question.htmlRender}
+              maxHeight="45dvh"
+            />
           )}
           {question.images?.length ? (
             <QuestionImages images={question.images} cwd={cwd} threadRef={threadRef} />
