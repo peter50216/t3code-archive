@@ -98,7 +98,13 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import {
+  type AnyRouter,
+  type HistoryState,
+  useLocation,
+  useMatches,
+  useRouter,
+} from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -318,6 +324,7 @@ import {
 declare module "@tanstack/react-router" {
   interface HistoryState {
     sidebarFileDropId?: string;
+    workloadThreadKey?: string;
   }
 }
 
@@ -1249,11 +1256,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const tabRoute =
     routeThreadKey ??
     (routeTarget?.kind === "draft" ? `draft:${routeTarget.draftId}` : routeUtilityPathname);
-  const [tabOverride, setTabOverride] = useState<{
-    route: string | null;
-    projects: boolean;
-  } | null>(null);
-  if (tabOverride && tabOverride.route !== tabRoute) setTabOverride(null);
   const allThreads = useQuietThreadShells(threadSearchQuery.trim().length > 0);
   const projectChats = new Map(
     allThreads.filter((t) => t.projectChat && !t.archivedAt).map((t) => [threadShellKey(t), t]),
@@ -1262,15 +1264,41 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, allThreads));
-  const projectsTab =
-    tabOverride && tabOverride.route === tabRoute
-      ? tabOverride.projects
-      : dashboard ||
-        (routeThreadKey
-          ? projectChats.has(routeRowThreadKey ?? routeThreadKey)
-          : routeTarget?.kind === "draft"
-            ? false
-            : preferProjects);
+  const workloadThreadKey = useLocation({ select: (location) => location.state.workloadThreadKey });
+  const workloadJump = routeThreadKey !== null && routeThreadKey === workloadThreadKey;
+  const defaultProjects =
+    dashboard ||
+    (routeThreadKey
+      ? projectChats.has(routeRowThreadKey ?? routeThreadKey)
+      : routeTarget?.kind === "draft"
+        ? false
+        : preferProjects);
+  const [tab, setTab] = useState<{ overrideRoute: string | null | undefined; projects: boolean }>({
+    overrideRoute: undefined,
+    projects: defaultProjects,
+  });
+  // Workload links keep the visible tab, which can differ from the saved preference.
+  const overrideRoute = tab.overrideRoute === tabRoute || workloadJump ? tabRoute : undefined;
+  const projectsTab = overrideRoute !== undefined ? tab.projects : defaultProjects;
+  if (tab.overrideRoute !== overrideRoute || tab.projects !== projectsTab) {
+    setTab({ overrideRoute, projects: projectsTab });
+  }
+  const activeProjectChatKey = (() => {
+    if (
+      !projectsTab ||
+      !routeRowThreadKey ||
+      !workloadJump ||
+      projectChats.has(routeRowThreadKey)
+    ) {
+      return routeRowThreadKey;
+    }
+    const target = allThreads.find((thread) => threadShellKey(thread) === routeThreadKey);
+    for (const [key, chat] of projectChats) {
+      if (chat.environmentId === target?.environmentId && chat.projectId === target.projectId)
+        return key;
+    }
+    return null;
+  })();
   const isSearchingThreads = !projectsTab && threadSearchQuery.trim().length > 0;
   const showRecentSearches =
     !projectsTab && searchFocused && !isSearchingThreads && recentSearches.length > 0;
@@ -1692,7 +1720,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ? projectChatGroups.flatMap(({ rows }) => rows.map(({ key }) => key))
     : [...draftIdByRowKey.keys(), ...orderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
-  const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
+  const routeRowKey = projectsTab
+    ? activeProjectChatKey
+    : draftIdByRowKey.has(routeDraftRowKey)
+      ? routeDraftRowKey
+      : routeRowThreadKey;
 
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
@@ -3842,7 +3874,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <SidebarTabs
               projects={projectsTab}
               select={(value) => {
-                setTabOverride({ route: tabRoute, projects: value });
+                setTab({ overrideRoute: tabRoute, projects: value });
                 setPreferProjects(value);
                 clearSelection();
                 clearThreadSearch();
@@ -3912,7 +3944,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               groups={projectChatGroups}
               workerRows={workerRows}
               environments={environmentLabelById}
-              activeKey={routeThreadKey}
+              activeKey={activeProjectChatKey}
               dashboard={dashboard}
               navigate={navigateToThread}
               blocking={

@@ -136,7 +136,7 @@ export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
 export const WorkloadSnapshot = Schema.Struct({
   updated: NonNegativeInt,
-  pressure: Schema.Literals(["", "agents", "memory", "psi"]),
+  pressure: Schema.String,
   jobs: Schema.Array(
     Schema.Struct({
       agent: NonBlankString,
@@ -144,7 +144,12 @@ export const WorkloadSnapshot = Schema.Struct({
       threadId: Schema.optionalKey(NonBlankString),
       cwd: Schema.optionalKey(NonBlankString),
       command: NonBlankString,
-      tier: Schema.Literals(["heavy", "medium"]),
+      commandLine: Schema.optionalKey(NonBlankString),
+      tier: Schema.optionalKey(Schema.Literals(["auto", "heavy", "medium"])),
+      estimatedMemoryBytes: Schema.optionalKey(
+        Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+      ),
+      waitReason: Schema.optionalKey(NonBlankString),
       queued: NonNegativeInt,
       started: Schema.optionalKey(NonNegativeInt),
     }),

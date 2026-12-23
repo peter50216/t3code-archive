@@ -3,7 +3,22 @@ import * as NodeFSP from "node:fs/promises";
 import { WorkloadSnapshot } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-const decode = Schema.decodeUnknownSync(Schema.fromJsonString(WorkloadSnapshot));
+const decode = Schema.decodeUnknownSync(
+  Schema.fromJsonString(WorkloadSnapshot, {
+    reviver(key, value: unknown) {
+      if (key === "estimatedMemoryBytes") {
+        return typeof value === "number" && Number.isFinite(value) && value >= 0
+          ? value
+          : undefined;
+      }
+      if (key !== "commandLine" && key !== "waitReason") return value;
+      // Omit oversized fields so users never copy a partial command line.
+      if (typeof value !== "string" || value.length > (key === "waitReason" ? 128 : 16384))
+        return undefined;
+      return value.trim() || undefined;
+    },
+  }),
+);
 
 export function parseWorkload(text: string, now: number) {
   try {
