@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise real jj workspaces in temporary repositories.
+import * as NodeChildProcess from "node:child_process";
+import * as JjProcess from "./vcs/JjProcess.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -1183,6 +1186,69 @@ it.live(
         expect(yield* fs.readFileString(`${local}/refs/heads/private`)).toBe("a".repeat(40) + "\n");
       }),
     ),
+);
+
+const installedJj = JjProcess.parseJjVersion(
+  NodeChildProcess.spawnSync("jj", ["--version"], { encoding: "utf8" }).stdout ?? "",
+);
+describe.skipIf(!installedJj || !JjProcess.isSupportedJjVersion(installedJj, [0, 47]))(
+  "colocated Jujutsu cleanup",
+  () => {
+    it.live.each(["clean", "dirty", "snapshot", "unpublished", "nested", "default", "untracked"])(
+      "checks both registrations and the working copy for a %s workspace",
+      (state) =>
+        runCleanupTest(
+          Effect.gen(function* () {
+            const { service, fs, repo, worktree, command, setPolicy } = yield* cleanupFixture();
+            const jj = (cwd: string, ...args: string[]) =>
+              NodeChildProcess.execFileSync("jj", args, {
+                cwd,
+                encoding: "utf8",
+                stdio: "pipe",
+                env: { ...process.env, JJ_USER: "t", JJ_EMAIL: "t@t" },
+              });
+            yield* command(repo, ["worktree", "remove", worktree]);
+            jj(repo, "git", "init", "--colocate");
+            if (state === "default") jj(repo, "workspace", "rename", "primary");
+            const name = state === "default" ? "default" : "feature-2";
+            jj(repo, "workspace", "add", "--colocate", "--name", name, "-r", "main", worktree);
+            if (state === "clean") jj(worktree, "bookmark", "set", "feature", "-r", "@");
+            if (state === "untracked") {
+              setPolicy("tracked-changes");
+              yield* fs.writeFileString(worktree + "/notes.txt", "local work");
+            }
+            const file = worktree + "/tracked.txt";
+            if (state === "nested")
+              yield* fs.makeDirectory(worktree + "/dist/.jj", { recursive: true });
+            if (state === "dirty" || state === "snapshot" || state === "unpublished") {
+              yield* fs.writeFileString(file, "local work\n");
+              if (state === "snapshot") {
+                jj(worktree, "status");
+                yield* fs.writeFileString(file, "original\n");
+                expect((yield* command(worktree, ["status", "--porcelain"])).stdout).toBe("");
+              }
+              if (state === "unpublished") jj(worktree, "commit", "-m", "local");
+            }
+            const list = () =>
+              jj(repo, "--ignore-working-copy", "workspace", "list", "-T", 'self.name() ++ "\\n"');
+            const report = yield* service.runNow;
+            const removed = state === "clean";
+            expect(report.entries.find((entry) => entry.path === worktree)).toMatchObject({
+              outcome: removed ? "removed" : "kept",
+            });
+            expect(yield* fs.exists(worktree)).toBe(!removed);
+            const names = list().trim().split("\n");
+            expect(names.includes(name)).toBe(!removed);
+            expect(names).toContain(state === "default" ? "primary" : "default");
+            expect(
+              (yield* command(repo, ["worktree", "list", "--porcelain"])).stdout.includes(worktree),
+            ).toBe(!removed);
+            if (removed) yield* command(repo, ["show-ref", "--verify", "refs/heads/feature"]);
+            if (state === "dirty") expect(yield* fs.readFileString(file)).toBe("local work\n");
+          }),
+        ),
+    );
+  },
 );
 
 it.live.each([".jj", "dist/nested/.jj"])(

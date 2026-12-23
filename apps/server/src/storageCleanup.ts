@@ -66,6 +66,9 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { isJjWorkspaceFolder } from "./vcs/jjColocation.ts";
+import * as JjProcess from "./vcs/JjProcess.ts";
+import * as VcsProcess from "./vcs/VcsProcess.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import {
   isLinkedWorktree,
@@ -365,6 +368,7 @@ const make = Effect.gen(function* () {
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const sql = yield* SqlClient.SqlClient;
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const jj = yield* JjProcess.JjProcess;
   const gitManager = yield* GitManager.GitManager;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const reconcileBranch = yield* WorktreeBranchSync.makeReconcile;
@@ -432,6 +436,7 @@ const make = Effect.gen(function* () {
       inspectRepositories: boolean | "plain-folder" = false,
       /** Relative paths of checkouts inspected and measured on their own; the walk skips them. */
       nestedCheckouts: ReadonlySet<string> = new Set(),
+      allowRootJj = false,
     ) {
       const root = yield* fs.realPath(worktreePath);
       const skipped = yield* sharedPnpmVirtualStore(root);
@@ -596,7 +601,14 @@ const make = Effect.gen(function* () {
         );
         for (const result of inspected) {
           if (result === null) return yield* incomplete("symlinked_directory");
-          if (inspectRepositories && result.names.some((name) => name.toLowerCase() === ".jj")) {
+          if (
+            inspectRepositories &&
+            result.names.some(
+              (name) =>
+                name.toLowerCase() === ".jj" &&
+                !(allowRootJj && result.target === root && name === ".jj"),
+            )
+          ) {
             return { bytes: null, reason: "contains a Jujutsu repository" };
           }
           if (inspectRepositories && isNestedRepository(result.target, result.names)) {
@@ -1141,6 +1153,53 @@ const make = Effect.gen(function* () {
     return path.basename(resolved) === ".git" ? path.dirname(resolved) : resolved;
   });
 
+  // Git sees the files on disk. jj can still hold a different snapshot or a pending merge.
+  const cleanJjWorkspace = Effect.fn("StorageCleanup.cleanJjWorkspace")(
+    function* (cwd: string, repository: string, head: string) {
+      const workspacePath = yield* fs.realPath(cwd);
+      const marker = path.join(cwd, ".jj", "repo");
+      if ((yield* fs.lstat(marker)).type !== "File") return null;
+      const store = path.join(repository, ".jj", "repo");
+      if ((yield* fs.lstat(store)).type !== "Directory") return null;
+      if ((yield* fs.lstat(path.dirname(marker))).type !== "Directory") return null;
+      const pointer = yield* fs.readFileString(marker);
+      const repoPath = yield* fs.realPath(store);
+      if (
+        inside(workspacePath, repoPath) ||
+        (yield* fs.realPath(path.resolve(path.dirname(marker), pointer))) !== repoPath
+      )
+        return null;
+      const target = path.join(store, "store", "git_target");
+      const gitPath = path.resolve(path.dirname(target), yield* fs.readFileString(target));
+      if ((yield* fs.realPath(gitPath)) !== (yield* fs.realPath(path.join(repository, ".git"))))
+        return null;
+      const result = yield* jj.run({
+        operation: "StorageCleanup.cleanJjWorkspace",
+        cwd,
+        ignoreWorkingCopy: true,
+        args: [
+          "workspace",
+          "list",
+          "-T",
+          'if(self.target().current_working_copy() && self.target().empty() && !self.target().conflict() && !self.target().description(), self.name() ++ "\\0" ++ self.root() ++ "\\0" ++ self.target().parents().map(|p| p.commit_id()).join(","))',
+        ],
+      });
+      const fields = result.stdout.split("\0");
+      if (fields.length !== 3) return null;
+      const [name, root, parent] = fields;
+      if (
+        !name ||
+        name === "default" ||
+        !root ||
+        parent !== head ||
+        (yield* fs.realPath(root)) !== workspacePath
+      )
+        return null;
+      return name;
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const localChangesReason = Effect.fn("StorageCleanup.localChangesReason")(function* (
     cwd: string,
     rules: WorktreeCleanupRules,
@@ -1371,7 +1430,10 @@ const make = Effect.gen(function* () {
   const cleanupGit = Effect.fn("StorageCleanup.cleanupGit")(function* (
     args: ReadonlyArray<string>,
     cwd: string,
+    jjAdminDir?: string,
   ) {
+    // Some jj versions also drop the paired Git registration on forget.
+    if (jjAdminDir && !(yield* fs.exists(jjAdminDir))) return;
     const result = yield* git.execute({
       operation: "StorageCleanup.cleanupGit",
       cwd,
@@ -2451,7 +2513,13 @@ const make = Effect.gen(function* () {
         if (taskFolder !== null)
           return yield* removeTaskFolder(taskFolder, head.commitSha, mergedHead, trackedHeads);
         // A full status walks the whole checkout, so only a removable worktree pays for it.
-        const changes = yield* localChangesReason(worktreePath, settings);
+        const hasJj = yield* isJjWorkspaceFolder(worktreePath);
+        // A new file can belong to jj's next snapshot even if Git does not track it yet.
+        const rules =
+          hasJj && settings.worktreeKeepWhen === "tracked-changes"
+            ? { ...settings, worktreeKeepWhen: "uncommitted-changes" as const }
+            : settings;
+        const changes = yield* localChangesReason(worktreePath, rules);
         if (changes !== null) {
           dirtyWorktrees.set(checkoutKey, changes);
           return keep(changes);
@@ -2459,7 +2527,7 @@ const make = Effect.gen(function* () {
         const blocked = yield* blockedSinceCheck(false);
         if (blocked !== null) return keep(blocked);
         // Inspect before the lease; provider startup must not wait for directory traversal.
-        const inspection = yield* measureWorktree(worktreePath, true);
+        const inspection = yield* measureWorktree(worktreePath, true, undefined, hasJj);
         if (inspection.reason !== null) return keep(inspection.reason);
         const bytes = inspection.bytes;
         yield* withWorkspaceLease(
@@ -2479,7 +2547,7 @@ const make = Effect.gen(function* () {
             const gitlinks: Gitlink[] = [];
             const finalChanges = yield* localChangesReason(
               worktreePath,
-              settings,
+              rules,
               undefined,
               gitlinks,
             );
@@ -2492,13 +2560,11 @@ const make = Effect.gen(function* () {
               if (changes !== null) return keep(changes);
             }
             const repository = yield* worktreeRepository(worktreePath);
-            if (
-              yield* fs
-                .exists(path.join(worktreePath, ".jj"))
-                .pipe(Effect.orElseSucceed(() => true))
-            ) {
-              return keep("contains a Jujutsu repository");
-            }
+            const workspace =
+              hasJj && !submodules.force
+                ? yield* cleanJjWorkspace(worktreePath, repository, head.commitSha)
+                : null;
+            if (hasJj && !workspace) return keep("contains a Jujutsu repository");
             const adminDir = yield* worktreeAdminDir(worktreePath);
             yield* removeLinkedWorktree({
               operation: "StorageCleanup.cleanupGit",
@@ -2506,9 +2572,19 @@ const make = Effect.gen(function* () {
               worktreePath,
               // Git requires force for submodules; recursive checks above cannot make removal atomic.
               force: submodules.force,
-              allowUntracked: settings.worktreeKeepWhen === "tracked-changes",
+              allowUntracked: rules.worktreeKeepWhen === "tracked-changes",
+              ...(workspace
+                ? {
+                    forgetJjWorkspace: jj.run({
+                      operation: "StorageCleanup.forgetJjWorkspace",
+                      cwd: repository,
+                      ignoreWorkingCopy: true,
+                      args: ["workspace", "forget", "--", workspace],
+                    }),
+                  }
+                : {}),
               execute: git.execute,
-              run: cleanupGit,
+              run: (args, cwd) => cleanupGit(args, cwd, workspace ? adminDir : undefined),
             }).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
             entries.push({ ...entry, outcome: "removed", reason: sentence(removalReason), bytes });
             yield* gitManager.invalidateStatus(project.workspaceRoot);
@@ -3144,4 +3220,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(StorageCleanup, make);
+export const layer = Layer.effect(StorageCleanup, make).pipe(
+  Layer.provide(JjProcess.layer.pipe(Layer.provide(VcsProcess.layer))),
+);
