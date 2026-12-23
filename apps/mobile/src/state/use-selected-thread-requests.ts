@@ -216,6 +216,14 @@ function collectAnsweredRequestDrafts(
 }
 
 export function useSelectedThreadRequests() {
+  const { selectedThread } = useThreadSelection();
+  return useThreadRequests(selectedThread, useSelectedThreadPendingRequests());
+}
+
+export function useThreadRequests(
+  selectedThreadShell: import("@t3tools/client-runtime/state/models").EnvironmentThreadShell | null,
+  pendingRequests: PendingThreadRequests | null,
+) {
   const m = useMessages();
   const respondToApproval = useAtomCommand(
     threadEnvironment.respondToApproval,
@@ -229,8 +237,6 @@ export function useSelectedThreadRequests() {
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
-  const { selectedThread: selectedThreadShell } = useThreadSelection();
-  const pendingRequests = useSelectedThreadPendingRequests();
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);
@@ -475,6 +481,9 @@ export function useSelectedThreadRequests() {
         threadId: selectedThreadShell.id,
         requestId: activePendingUserInput.requestId,
         answers: activePendingUserInputAnswers,
+        ...(activePendingUserInput.revision === undefined
+          ? {}
+          : { expectedRevision: activePendingUserInput.revision }),
         ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
         ...(attachmentsByQuestionId.size > 0
           ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }

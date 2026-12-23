@@ -36,15 +36,15 @@ import {
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useDestinationThreadShells, useProjects } from "~/state/entities";
-import { threadEnvironment } from "~/state/threads";
+import { childThreadRequestsAtom, threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { projectChatQuestions } from "../questions/questions.logic";
-import { useOpenQuestionSources } from "../questions/useOpenQuestions";
+import { useAtomValue } from "@effect/atom-react";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { childDockId } from "./ChildThreadApprovals";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { isBlockingWorker } from "./workerRequest.logic";
-import { WorkerRequest } from "./WorkerRequest";
 import { ProjectChatSettingsDialog } from "./ProjectChatSettingsDialog";
 import { ProjectChatUsage } from "./ProjectChatUsage";
 
@@ -135,7 +135,6 @@ function ProjectChat({
   const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
   const [search, setSearch] = useState("");
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
-  // The shared inbox includes only message-mode questions. A live request blocks its worker.
   const waiting = childShells.filter(isBlockingWorker);
   const [focused, setFocused] = useState<ThreadId>();
   const projects = useProjects();
@@ -150,11 +149,18 @@ function ProjectChat({
   }
   const pins = (settings.pinnedThreadIds ?? []).filter((id) => !byChild.has(id));
   const shells = new Map(childShells.map((child) => [child.id, child]));
-  const { questionCount, questionThreadIds } = projectChatQuestions(
-    useOpenQuestionSources(),
-    project,
-    (id) => shells.has(id) || byChild.has(id),
-  );
+  const parentRef = scopeThreadRef(thread.environmentId, thread.id);
+  const requests = useAtomValue(childThreadRequestsAtom(parentRef));
+  const questionCount = requests.length;
+  const owner = useOwnerWindow();
+  const focusRequests = () => {
+    if (sheet) setSheetOpen(false);
+    owner.requestAnimationFrame(() => {
+      const dock = owner.document.getElementById(childDockId(parentRef));
+      dock?.scrollIntoView({ block: "nearest" });
+      dock?.focus();
+    });
+  };
   const work: [ThreadId, OrchestrationV2Subagent][] = [];
   const settled: typeof work = [];
   const finished: ThreadId[] = [];
@@ -291,7 +297,13 @@ function ProjectChat({
   const attention = (id: ThreadId) => {
     const child = waiting.find((entry) => entry.id === id);
     if (child) return subagentRequest(child) === "approval" ? gt`Needs approval` : gt`Needs input`;
-    if (questionThreadIds.has(id)) return gt`Needs input`;
+    if (
+      requests.some(
+        (entry) =>
+          entry.thread.environmentId === thread.environmentId && entry.thread.threadId === id,
+      )
+    )
+      return gt`Needs input`;
   };
   const state = (task: OrchestrationV2Subagent) => {
     switch (task.status) {
@@ -431,18 +443,16 @@ function ProjectChat({
         {isStaffProjectId(thread.projectId) && (
           <StaffScope project={project} canOperate={canOperate} />
         )}
-        {waiting.map((worker) => (
-          <WorkerRequest key={worker.id} worker={worker} environmentId={thread.environmentId} />
-        ))}
         {questionCount > 0 && (
-          <Link
-            to="/dashboard"
+          <button
+            type="button"
+            onClick={focusRequests}
             className="flex items-center gap-2 text-sm text-primary hover:underline"
           >
             <MessageCircleQuestionIcon className="size-4" />
             <T>Open questions</T> · {questionCount}
             <ChevronRightIcon className="size-4" />
-          </Link>
+          </button>
         )}
         <section className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
@@ -608,13 +618,13 @@ function ProjectChat({
                     );
                   })}
                 </div>
-                {(sheet || !open) && waiting.length + questionCount > 0 && (
-                  <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+                {(sheet || !open) && questionCount > 0 && (
+                  <Button size="sm" variant="secondary" onClick={focusRequests}>
                     <MessageCircleQuestionIcon />
                     <span className="max-sm:sr-only">
                       <T>Questions</T>
                     </span>
-                    {waiting.length + questionCount}
+                    {questionCount}
                   </Button>
                 )}
               </div>

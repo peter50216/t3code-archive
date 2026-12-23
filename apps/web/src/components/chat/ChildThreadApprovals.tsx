@@ -1,7 +1,18 @@
+import { useProject } from "../../state/entities";
+import { newMessageId } from "~/lib/utils";
+import { QuestionCard } from "../questions/QuestionsView";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { SecretRequestCard } from "./SecretRequestCard";
+import { ProposedPlanCard } from "./ProposedPlanCard";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
-import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import {
+  childRequestKey,
+  childPlanResponse,
+  type ChildThreadApproval,
+  type ChildThreadRequest,
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -12,7 +23,7 @@ import {
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
-import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import { childThreadRequestsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
@@ -94,20 +105,90 @@ export function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   );
 }
 
-export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
-  const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
-  if (approvals.length === 0) return null;
+function ChildResponse({ entry }: { entry: ChildThreadRequest }) {
+  const canOperate = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
+  const project = useProject(
+    entry.kind === "plan"
+      ? { environmentId: entry.thread.environmentId, projectId: entry.child.projectId }
+      : null,
+  );
+  const start = useAtomCommand(threadEnvironment.startTurn);
+  const [feedback, setFeedback] = useState("");
+  const [busy, setBusy] = useState(false);
+  const gt = useGT();
+  if (entry.kind === "approval") return <ChildApproval entry={entry} />;
+  const { environmentId, threadId } = entry.thread;
   return (
-    <div className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto">
-      {approvals.map((entry) => (
-        <ChildApproval
-          key={JSON.stringify([
-            entry.thread.environmentId,
-            entry.thread.threadId,
-            entry.approval.requestId,
-          ])}
-          entry={entry}
+    <section className="min-w-0 shrink-0">
+      <p className="mb-1 text-sm font-medium" dir="auto">
+        {entry.title}
+      </p>
+      {entry.kind === "secret" ? (
+        entry.row.item.type === "secret_request" && (
+          <SecretRequestCard
+            environmentId={environmentId}
+            item={entry.row.item}
+            visibility={entry.row.visibility}
+          />
+        )
+      ) : entry.kind === "plan" ? (
+        <>
+          <ProposedPlanCard
+            planMarkdown={entry.markdown}
+            threadRef={entry.thread}
+            environmentId={environmentId}
+            cwd={entry.child.worktreePath ?? project?.workspaceRoot}
+            workspaceRoot={entry.child.worktreePath ?? project?.workspaceRoot}
+          />
+          <div className="flex gap-2">
+            <Input
+              aria-label={gt`Request changes`}
+              placeholder={gt`Request changes`}
+              disabled={busy || !canOperate}
+              value={feedback}
+              onChange={(event) => setFeedback(event.target.value)}
+            />
+            <Button
+              disabled={busy || !canOperate}
+              onClick={async () => {
+                if (busy || !canOperate) return;
+                setBusy(true);
+                const result = await start(childPlanResponse(entry, newMessageId(), feedback));
+                if (result._tag === "Failure") setBusy(false);
+              }}
+            >
+              {feedback.trim() ? gt({ context: "verb, sends the message" })`Send` : gt`Approve`}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <QuestionCard
+          compact={entry.kind === "question"}
+          environmentId={environmentId}
+          projectId={entry.child.projectId}
+          item={{ threadId, prompt: entry.prompt }}
+          canOperate={canOperate}
         />
+      )}
+    </section>
+  );
+}
+
+export function childDockId(ref: ScopedThreadRef) {
+  return "child-requests-" + threadKey(ref);
+}
+
+export function ChildThreadApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
+  const requests = useAtomValue(childThreadRequestsAtom(threadRef));
+  if (!threadRef || requests.length === 0) return null;
+  return (
+    <div
+      id={childDockId(threadRef)}
+      tabIndex={-1}
+      className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto"
+    >
+      {requests.map((entry) => (
+        <ChildResponse key={childRequestKey(entry)} entry={entry} />
       ))}
     </div>
   );

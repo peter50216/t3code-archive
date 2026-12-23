@@ -1,10 +1,18 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EventId,
+  PlanId,
+  TurnItemId,
+  CommandId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
 import { layerTest, recordQuestion, seedProviderQuestion, startRun } from "../questions/testkit.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -108,5 +116,78 @@ it.effect("counts each open t3_question and drops the count when none is open", 
       assert.isNull(shell.pendingRuntimeRequest);
       assert.notProperty(shell, "openQuestionCount");
     }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("only the last proposal of the completed run can ask its parent for review", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:shell-review");
+    const run = yield* startRun(threadId, "Review a plan");
+    const now = yield* DateTime.now;
+    const sink = yield* EventSink.EventSinkV2;
+    const base = { threadId, runId: run.id, nodeId: run.rootNodeId!, occurredAt: now };
+    const propose = (ordinal: number, status: "active" | "completed") => {
+      const planId = PlanId.make("plan:" + ordinal);
+      return sink.write({
+        events: [
+          {
+            ...base,
+            id: EventId.make("plan:" + ordinal + status),
+            type: "plan.updated",
+            payload: {
+              id: planId,
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId!,
+              kind: "proposed_plan",
+              status,
+              markdown: "Review",
+            },
+          },
+          {
+            ...base,
+            id: EventId.make("item:" + ordinal + status),
+            type: "turn-item.updated",
+            payload: {
+              id: TurnItemId.make("item:" + ordinal),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId!,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal,
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "proposed_plan",
+              planId,
+              markdown: "Review",
+              streaming: false,
+            },
+          },
+        ],
+      });
+    };
+    yield* propose(2, "active");
+    yield* propose(3, "active");
+    for (const shell of yield* shellsOf(threadId)) assert.isUndefined(shell.pendingPlanId);
+    yield* sink.write({
+      events: [
+        {
+          ...base,
+          id: EventId.make("review:end"),
+          type: "run.updated",
+          payload: { ...run, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    for (const shell of yield* shellsOf(threadId))
+      assert.strictEqual(shell.pendingPlanId, "plan:3");
+    yield* propose(3, "completed");
+    for (const shell of yield* shellsOf(threadId)) assert.isUndefined(shell.pendingPlanId);
   }).pipe(Effect.provide(layerTest)),
 );

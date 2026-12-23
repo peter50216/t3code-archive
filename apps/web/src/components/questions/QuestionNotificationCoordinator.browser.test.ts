@@ -56,6 +56,9 @@ vi.mock(import("../../state/threads"), async (original) => {
     environmentThreadShells: {
       ...actual.environmentThreadShells,
       // Read lazily: the factory runs before this module's own bindings exist.
+      get threadShellsAtom() {
+        return shellsAtom as never;
+      },
       get hiddenThreadKeysAtom() {
         return hiddenAtom as never;
       },
@@ -85,6 +88,17 @@ const questionsAtom = Atom.family((_environmentId: string) =>
   Atom.make<AsyncResult.AsyncResult<QuestionList, unknown>>(AsyncResult.initial()).pipe(
     Atom.keepAlive,
   ),
+);
+const shellsAtom = Atom.make(
+  ["parent", "worker"].map((id) => ({
+    environmentId: EnvironmentId.make("laptop"),
+    id: ThreadId.make(id),
+    archivedAt: null,
+    lineage: {
+      relationshipToParent: id === "worker" ? "subagent" : null,
+      parentThreadId: id === "worker" ? ThreadId.make("parent") : null,
+    },
+  })),
 );
 const hiddenAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
 const environmentIdsAtom = Atom.make<ReadonlyArray<EnvironmentId>>([]).pipe(Atom.keepAlive);
@@ -179,11 +193,19 @@ it("announces new questions of visible threads once and opens the Questions page
   expect(window.focus).toHaveBeenCalled();
   expect(state.navigate).toHaveBeenCalledWith({ to: "/questions" });
 
+  list(old, ...asked, question("nested", "worker"));
+  await vi.advanceTimersByTimeAsync(500);
+  TestNotification.sent[1]!.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenLastCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: laptop, threadId: "parent" },
+  });
+
   // After stop, nothing more is announced.
   stop();
   list(old, ...asked, question("r5", "work"));
   await vi.advanceTimersByTimeAsync(1000);
-  expect(TestNotification.sent).toHaveLength(1);
+  expect(TestNotification.sent).toHaveLength(2);
   registry.dispose();
 });
 

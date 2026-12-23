@@ -59,6 +59,7 @@ export interface PendingUserInputCardProps {
   readonly canOperateThread: boolean;
   readonly pendingUserInput: PendingUserInput;
   readonly maxHeight: DerivedValue<number>;
+  readonly inline?: boolean;
   readonly collapsed: boolean;
   readonly onToggleCollapsed: () => void;
   readonly onStopThread?: () => void;
@@ -91,7 +92,7 @@ function proseDirectionStyle(text: string, setDirection: TextDirection | undefin
   } as const;
 }
 
-function QuestionText(props: {
+export function QuestionText(props: {
   readonly markdown: string;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -378,6 +379,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
               </ListSection>
               {question.allowCustomAnswer !== false ? (
                 <QuestionAttachments
+                  threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
                   key={`${props.pendingUserInput.requestId}:${question.id}`}
                   requestId={props.pendingUserInput.requestId}
                   question={question}
@@ -426,6 +428,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       ) : null}
     </Animated.View>
   );
+  if (props.inline) return props.collapsed ? bar : card;
   return (
     <Animated.View
       className="relative"

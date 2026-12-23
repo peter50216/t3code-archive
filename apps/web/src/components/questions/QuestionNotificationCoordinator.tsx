@@ -1,5 +1,7 @@
+import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, QuestionListItem } from "@t3tools/contracts";
+import type { EnvironmentId, QuestionListItem, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { getMessages, msg, part, plural } from "gt-react";
@@ -34,10 +36,6 @@ export function startQuestionNotifications(
   const announcer = createQuestionAnnouncer();
   const watched = new Map<EnvironmentId, () => void>();
 
-  const openQuestions = () => {
-    void router.navigate({ to: QUESTIONS_PATH });
-  };
-
   // The newest open request ids of each environment. A question answered, withdrawn or archived
   // inside the batch window is gone from it by the time the batch is presented.
   const openIds = new Map<EnvironmentId, ReadonlySet<string>>();
@@ -66,52 +64,74 @@ export function startQuestionNotifications(
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
-    const announcement = questionAnnouncement(shown);
-    if (show === null || announcement === null) return;
-    const { count, body, tag } = announcement;
-    const title =
-      count === 1
-        ? m(msg("New question"))
-        : m(
-            msg`${plural(
-              { count },
-              {
-                one: part`${{ count }} new question`,
-                other: part`${{ count }} new questions`,
-              },
-            )}`,
-          );
-    if (show === "toast") {
-      const toastId = toastManager.add({
-        type: "info",
-        title,
-        description: body,
-        data: {
-          hideCopyButton: true,
-          leadingIcon: (
-            <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
-          ),
-        },
-        actionProps: {
-          children: m(msg({ context: "action: open the Questions page" })`Open questions`),
-          onClick: () => {
-            toastManager.close(toastId);
-            openQuestions();
-          },
-        },
-      });
-      return;
+    if (show === null) return;
+    const shells = registry.get(environmentThreadShells.threadShellsAtom);
+    const groups = new Map<string, { target: ScopedThreadRef | null; items: QuestionListItem[] }>();
+    for (const item of shown) {
+      const ref = { environmentId, threadId: item.threadId };
+      const ancestor = resolveListedAncestorThreadRef(ref, shells);
+      const target = threadKey(ref) === threadKey(ancestor) ? null : ancestor;
+      const key = target ? threadKey(target) : QUESTIONS_PATH;
+      const group = groups.get(key);
+      if (group) group.items.push(item);
+      else groups.set(key, { target, items: [item] });
     }
-    try {
-      const notification = new Notification(title, { body, tag, silent: true });
-      notification.addEventListener("click", () => {
-        notification.close();
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
-        openQuestions();
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
+    for (const { target, items: batch } of groups.values()) {
+      const announcement = questionAnnouncement(batch);
+      if (!announcement) continue;
+      const openQuestions = () => {
+        if (target) {
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(target),
+          });
+        } else void router.navigate({ to: QUESTIONS_PATH });
+      };
+      const { count, body, tag } = announcement;
+      const title =
+        count === 1
+          ? m(msg("New question"))
+          : m(
+              msg`${plural(
+                { count },
+                {
+                  one: part`${{ count }} new question`,
+                  other: part`${{ count }} new questions`,
+                },
+              )}`,
+            );
+      if (show === "toast") {
+        const toastId = toastManager.add({
+          type: "info",
+          title,
+          description: body,
+          data: {
+            hideCopyButton: true,
+            leadingIcon: (
+              <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
+            ),
+          },
+          actionProps: {
+            children: m(msg({ context: "action: open the Questions page" })`Open questions`),
+            onClick: () => {
+              toastManager.close(toastId);
+              openQuestions();
+            },
+          },
+        });
+        continue;
+      }
+      try {
+        const notification = new Notification(title, { body, tag, silent: true });
+        notification.addEventListener("click", () => {
+          notification.close();
+          window.focus();
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+          openQuestions();
+        });
+      } catch {
+        // Some browsers expose Notification but reject desktop presentation.
+      }
     }
   };
 

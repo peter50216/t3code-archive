@@ -128,7 +128,11 @@ export function setUserInputCustomAnswer(
   );
 }
 
-async function whileResponding<A>(requestId: RuntimeRequestId, run: () => Promise<A>) {
+export function responseKey(ref: ThreadRef, kind: "approval" | "input", id: RuntimeRequestId) {
+  return JSON.stringify([ref.environmentId, ref.threadId, kind, id]);
+}
+
+async function whileResponding<A>(requestId: string, run: () => Promise<A>) {
   const current = appAtomRegistry.get(respondingRequestsAtom);
   if (current[requestId]) return undefined;
   appAtomRegistry.set(respondingRequestsAtom, { ...current, [requestId]: true });
@@ -150,7 +154,7 @@ export function respondToApproval(
     .get(environmentThreadDetails.pendingRequestsAtom(ref))
     ?.approvals.find((entry) => entry.requestId === requestId);
   if (approval?.responseCapability !== "live") return Promise.resolve(undefined);
-  return whileResponding(requestId, () =>
+  return whileResponding(responseKey(ref, "approval", requestId), () =>
     runAtomCommand(appAtomRegistry, threadEnvironment.respondToApproval, {
       environmentId: ref.environmentId,
       input: {
@@ -196,13 +200,14 @@ export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput)
   const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(ref));
   const pick = appAtomRegistry.get(composerSettingsAtom(ref)).modelSelection;
   const selection = questionAnswerModel(request, thread?.projection.thread.modelSelection, pick);
-  return whileResponding(request.requestId, async () => {
+  return whileResponding(responseKey(ref, "input", request.requestId), async () => {
     const result = await runAtomCommand(appAtomRegistry, threadEnvironment.respondToUserInput, {
       environmentId: ref.environmentId,
       input: {
         threadId: ref.threadId,
         requestId: request.requestId,
         answers,
+        ...(request.revision === undefined ? {} : { expectedRevision: request.revision }),
         ...selection,
       },
     });
@@ -214,7 +219,7 @@ export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput)
 }
 
 export function dismissUserInput(ref: ThreadRef, request: ThreadPendingUserInput) {
-  return whileResponding(request.requestId, () =>
+  return whileResponding(responseKey(ref, "input", request.requestId), () =>
     runAtomCommand(appAtomRegistry, threadEnvironment.dismissUserInput, {
       environmentId: ref.environmentId,
       input: { threadId: ref.threadId, requestId: request.requestId },

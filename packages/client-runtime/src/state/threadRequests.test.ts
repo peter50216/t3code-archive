@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  PlanId,
   ThreadId,
   type ScopedThreadRef,
   NodeId,
@@ -23,7 +24,8 @@ import {
 import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   createQuestionHistoryProjector,
-  createChildThreadApprovalsAtom,
+  createChildThreadRequestsAtom,
+  childPlanResponse,
   type PendingThreadRequests,
   derivePendingThreadRequests,
   approvalTextParts,
@@ -371,6 +373,121 @@ describe("question history through exact row replacements", () => {
       payload: item,
     })!;
 
+  it("keeps mixed requests distinct and ignores inherited secrets and historical plans", () => {
+    const environmentId = EnvironmentId.make("test");
+    const planId = PlanId.make("pending-plan");
+    const child = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      id: baseItem.threadId,
+      pendingPlanId: planId,
+      openQuestionCount: 1,
+    });
+    const secret = localRow(
+      {
+        ...baseItem,
+        id: TurnItemId.make("secret"),
+        ordinal: 1,
+        type: "secret_request",
+        label: "Login",
+        reason: "Test",
+        secretStatus: "pending",
+        status: "waiting",
+      },
+      1,
+    );
+    const plan = localRow(
+      {
+        ...baseItem,
+        id: TurnItemId.make("plan"),
+        ordinal: 2,
+        type: "proposed_plan",
+        planId,
+        markdown: "Plan",
+        streaming: false,
+      },
+      2,
+    );
+    const old = localRow(
+      {
+        ...baseItem,
+        id: TurnItemId.make("old"),
+        ordinal: 0,
+        type: "proposed_plan",
+        planId: PlanId.make("old"),
+        markdown: "Old",
+        streaming: false,
+      },
+      0,
+    );
+    const prompt = derivePendingThreadRequests(projection).userInputs[0]!;
+    const entries = createChildThreadRequestsAtom({
+      childThreadInputsAtom: () => Atom.make([child, child]),
+      pendingRequestsAtom: () =>
+        Atom.make<PendingThreadRequests>({
+          approvals: [
+            {
+              requestId,
+              requestKind: "command",
+              createdAt: prompt.createdAt,
+              responseCapability: "live",
+            },
+          ],
+          userInputs: [
+            prompt,
+            {
+              ...prompt,
+              requestId: RuntimeRequestId.make("async"),
+              origin: "t3_question",
+              revision: 2,
+            },
+          ],
+        }),
+      visibleTurnItemsAtom: () =>
+        Atom.make<OrchestrationV2ThreadProjection["visibleTurnItems"]>([
+          old,
+          secret,
+          plan,
+          {
+            ...secret,
+            visibility: "inherited",
+            item: {
+              ...baseItem,
+              id: TurnItemId.make("inherited"),
+              ordinal: 3,
+              type: "secret_request",
+              label: "Login",
+              reason: "Test",
+              secretStatus: "pending",
+              status: "waiting",
+            },
+          },
+        ]),
+    });
+    const registry = AtomRegistry.make();
+    const requests = registry.get(entries({ environmentId, threadId: ThreadId.make("parent") }));
+    expect(requests.map((entry) => [entry.kind, entry.requestId])).toEqual([
+      ["approval", requestId],
+      ["user_input", requestId],
+      ["question", "async"],
+      ["secret", "secret"],
+      ["plan", planId],
+    ]);
+    const review = requests.find((entry) => entry.kind === "plan");
+    if (review?.kind !== "plan") throw new Error("Missing plan");
+    const id = MessageId.make("review");
+    expect(childPlanResponse(review, id, "").input).toMatchObject({
+      threadId: child.id,
+      interactionMode: "default",
+      sourceProposedPlan: { threadId: child.id, planId },
+    });
+    expect(childPlanResponse(review, id, "Revise").input).toMatchObject({
+      threadId: child.id,
+      interactionMode: "plan",
+      message: { text: "Revise" },
+    });
+    registry.dispose();
+  });
+
   it("matches a full projection through streamed rows, request changes and answers", () => {
     const question = projection.turnItems[0] as QuestionItem;
     const resolved = (answers: Record<string, string>) => ({
@@ -468,7 +585,7 @@ describe("question history through exact row replacements", () => {
   });
 });
 
-it("loads only child approvals and retains their destination across environments", () => {
+it("loads only actionable child requests and retains their destination across environments", () => {
   const local = EnvironmentId.make("local");
   const remote = EnvironmentId.make("remote");
   const parent = { environmentId: local, threadId: ThreadId.make("parent") };
@@ -495,9 +612,10 @@ it("loads only child approvals and retains their destination across environments
     }),
   );
   const readDetails = vi.fn((ref: ScopedThreadRef) => details(threadKey(ref)));
-  const approvalsAtom = createChildThreadApprovalsAtom({
+  const approvalsAtom = createChildThreadRequestsAtom({
     childThreadInputsAtom: () => children,
     pendingRequestsAtom: readDetails,
+    visibleTurnItemsAtom: () => Atom.make([]),
   });
   const registry = AtomRegistry.make();
   const unmount = registry.mount(approvalsAtom(parent));

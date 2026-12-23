@@ -1,4 +1,3 @@
-import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -13,8 +12,12 @@ vi.mock("../../state/session", async (original) => ({
   useEnvironmentScope: () => true,
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
+vi.mock("../../state/entities", () => ({ useProject: () => null }));
+vi.mock("../questions/QuestionsView", () => ({ QuestionCard: () => null }));
+vi.mock("./SecretRequestCard", () => ({ SecretRequestCard: () => null }));
+vi.mock("./ProposedPlanCard", () => ({ ProposedPlanCard: () => null }));
 vi.mock("../../state/threads", () => ({
-  childThreadApprovalsAtom: () => state.approvalsAtom,
+  childThreadRequestsAtom: () => state.approvalsAtom,
   threadEnvironment: { respondToApproval: {} },
 }));
 
@@ -29,8 +32,10 @@ function setup() {
     environmentId: EnvironmentId.make("child-env"),
     threadId: ThreadId.make("child"),
   };
-  state.approvalsAtom = Atom.make<ReadonlyArray<ChildThreadApproval>>([
+  state.approvalsAtom = Atom.make([
     {
+      kind: "approval",
+      requestId: "approval",
       thread,
       title: "Compile task",
       approval: {
@@ -52,4 +57,8 @@ it("shows a failed decision and clears the error when the user retries", async (
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(state.respond).toHaveBeenLastCalledWith({
+    environmentId: thread.environmentId,
+    input: { threadId: thread.threadId, requestId: "approval", decision: "accept" },
+  });
 });

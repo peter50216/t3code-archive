@@ -1730,10 +1730,30 @@ const WorkRow = memo(function WorkRow(props: {
 });
 
 function ProposedPlan(props: { readonly planId: string; readonly markdown: string }) {
-  const theme = useTheme();
-  const m = useMessages();
   const { threadRef, workspaceRoot, canQuote, onQuote } = useActions();
   const onCite = useCiteSelection(MessageId.make(props.planId));
+  return (
+    <ProposedPlanCard
+      {...props}
+      threadRef={threadRef}
+      workspaceRoot={workspaceRoot}
+      onCite={onCite}
+      onQuote={canQuote ? onQuote : undefined}
+    />
+  );
+}
+
+export function ProposedPlanCard(props: {
+  readonly planId: string;
+  readonly markdown: string;
+  readonly threadRef: ScopedThreadRef;
+  readonly workspaceRoot: string | null;
+  readonly onCite?: ReturnType<typeof useCiteSelection>;
+  readonly onQuote?: TimelineActions["onQuote"] | undefined;
+}) {
+  const { threadRef, workspaceRoot, onCite, onQuote } = props;
+  const theme = useTheme();
+  const m = useMessages();
   const canWrite = useAtomValue(
     projectEnvironment.writeFile.permissionAtom(threadRef.environmentId),
   );
@@ -1783,7 +1803,7 @@ function ProposedPlan(props: { readonly planId: string; readonly markdown: strin
             {proposedPlanTitle(props.markdown) ?? m(msg("Proposed plan"))}
           </Text>
           <CopyButton text={contents} size={30} />
-          {canQuote ? (
+          {onQuote ? (
             <Pressable
               onPress={() =>
                 openQuoteAssistantMessageSheet({

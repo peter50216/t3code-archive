@@ -1,5 +1,7 @@
 import type {
   EnvironmentId,
+  PlanId,
+  MessageId,
   ModelSelection,
   ScopedThreadRef,
   ThreadId,
@@ -697,33 +699,122 @@ export interface ChildThreadApproval {
   readonly approval: ThreadPendingApproval;
 }
 
-export function createChildThreadApprovalsAtom(input: {
+type ChildSource = {
+  readonly thread: ScopedThreadRef;
+  readonly title: string;
+  readonly child: EnvironmentThreadShell;
+  readonly requestId: string;
+};
+
+export type ChildThreadRequest = ChildSource &
+  (
+    | { readonly kind: "approval"; readonly approval: ThreadPendingApproval }
+    | { readonly kind: "question" | "user_input"; readonly prompt: ThreadPendingUserInput }
+    | {
+        readonly kind: "secret";
+        readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
+      }
+    | { readonly kind: "plan"; readonly requestId: PlanId; readonly markdown: string }
+  );
+
+export function childRequestKey(entry: ChildThreadRequest) {
+  return JSON.stringify([threadKey(entry.thread), entry.kind, entry.requestId]);
+}
+
+export function childPlanResponse(
+  entry: ChildThreadRequest & { kind: "plan" },
+  messageId: MessageId,
+  feedback: string,
+) {
+  return {
+    environmentId: entry.thread.environmentId,
+    input: {
+      threadId: entry.thread.threadId,
+      runtimeMode: entry.child.runtimeMode,
+      ...(feedback.trim()
+        ? {}
+        : { sourceProposedPlan: { threadId: entry.thread.threadId, planId: entry.requestId } }),
+      interactionMode: feedback.trim() ? ("plan" as const) : ("default" as const),
+      message: {
+        messageId,
+        role: "user" as const,
+        attachments: [],
+        text: feedback.trim() || "PLEASE IMPLEMENT THIS PLAN:\n" + entry.markdown,
+      },
+    },
+  };
+}
+
+export function createChildThreadRequestsAtom(input: {
   readonly childThreadInputsAtom: (
     ref: ScopedThreadRef,
   ) => Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
   readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+  readonly visibleTurnItemsAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<OrchestrationV2ThreadProjection["visibleTurnItems"]>;
 }) {
   const family = Atom.family((key: string) => {
-    let previous: ReadonlyArray<ChildThreadApproval> = [];
+    let previous: ReadonlyArray<ChildThreadRequest> = [];
     return Atom.make((get) => {
-      const next = get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) => {
-        if (!child.hasPendingApprovals) return [];
+      const entries = new Map<string, ChildThreadRequest>();
+      const add = (entry: ChildThreadRequest) => entries.set(childRequestKey(entry), entry);
+      for (const child of get(input.childThreadInputsAtom(parseThreadKey(key)))) {
+        const planId = child.source.pendingPlanId;
+        if (
+          !child.hasPendingApprovals &&
+          !child.source.pendingRuntimeRequest &&
+          !child.openQuestionCount &&
+          !planId
+        )
+          continue;
         const thread = { environmentId: child.environmentId, threadId: child.id };
-        // Only children asking for approval need a detail subscription.
-        return (get(input.pendingRequestsAtom(thread))?.approvals ?? []).map((approval) => ({
-          thread,
-          title: child.title,
-          approval,
-        }));
-      });
+        const source = { thread, child, title: child.title };
+        const requests = get(input.pendingRequestsAtom(thread));
+        for (const approval of requests?.approvals ?? []) {
+          add({ ...source, kind: "approval", requestId: approval.requestId, approval });
+        }
+        for (const prompt of requests?.userInputs ?? []) {
+          add({
+            ...source,
+            kind: prompt.origin === "t3_question" ? "question" : "user_input",
+            requestId: prompt.requestId,
+            prompt,
+          });
+        }
+        if (!planId && !child.source.pendingRuntimeRequest) continue;
+        for (const row of get(input.visibleTurnItemsAtom(thread))) {
+          const item = row.item;
+          if (row.visibility !== "local" || item.threadId !== child.id) continue;
+          if (item.type === "secret_request" && item.secretStatus === "pending") {
+            add({ ...source, kind: "secret", requestId: item.id, row });
+          }
+          if (
+            item.type === "proposed_plan" &&
+            item.planId === planId &&
+            !item.streaming &&
+            item.markdown.trim()
+          ) {
+            add({ ...source, kind: "plan", requestId: item.planId, markdown: item.markdown });
+          }
+        }
+      }
+      const next = Array.from(entries.values());
       if (
         next.length === previous.length &&
         next.every((entry, index) => {
           const old = previous[index]!;
           return (
-            old.approval === entry.approval &&
-            old.title === entry.title &&
-            threadKey(old.thread) === threadKey(entry.thread)
+            entry.child === old.child &&
+            entry.kind === old.kind &&
+            entry.requestId === old.requestId &&
+            ("approval" in entry
+              ? "approval" in old && entry.approval === old.approval
+              : "prompt" in entry
+                ? "prompt" in old && entry.prompt === old.prompt
+                : "row" in entry
+                  ? "row" in old && entry.row === old.row
+                  : "markdown" in old && entry.markdown === old.markdown)
           );
         })
       )
@@ -732,6 +823,6 @@ export function createChildThreadApprovalsAtom(input: {
       return next;
     });
   });
-  const empty = Atom.make<ReadonlyArray<ChildThreadApproval>>([]);
+  const empty = Atom.make<ReadonlyArray<ChildThreadRequest>>([]);
   return (ref: ScopedThreadRef | null) => (ref === null ? empty : family(threadKey(ref)));
 }

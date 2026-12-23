@@ -1,14 +1,30 @@
+import { ProposedPlanCard } from "./Timeline.tsx";
+import { useState } from "react";
+import {
+  childRequestKey,
+  childPlanResponse,
+  type ChildThreadApproval,
+  type ChildThreadRequest,
+} from "@t3tools/client-runtime/state/thread-requests";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { randomUUID } from "../../platform/native.ts";
+import { Button } from "../../ui/Button.tsx";
+import { SecretRequestCard } from "./AgentRequestCards.tsx";
+import { PendingApprovalCard, PendingUserInputCard, RequestField } from "./RequestCards.tsx";
 import { useAtomValue } from "@effect/atom-react";
-import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { MessageId, AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
-import { childThreadApprovalsAtom } from "../../state/threads.ts";
+import {
+  projectAtomOrNone,
+  threadEnvironment,
+  childThreadRequestsAtom,
+} from "../../state/threads.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { PendingApprovalCard } from "./RequestCards.tsx";
 
 function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
   const theme = useTheme();
@@ -29,17 +45,70 @@ function ChildApproval(props: { readonly entry: ChildThreadApproval }) {
   );
 }
 
-/**
- * apps/mobile's ChildThreadApprovals: bubbles pending approval requests from child/subagent
- * threads into the parent thread above its composer.
- */
+function ChildResponse({ entry }: { entry: ChildThreadRequest }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const canOperate = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
+  const project = useAtomValue(
+    projectAtomOrNone(
+      entry.thread.environmentId,
+      entry.kind === "plan" ? entry.child.projectId : null,
+    ),
+  );
+  const [feedback, setFeedback] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (entry.kind === "approval") return <ChildApproval entry={entry} />;
+  return (
+    <View layout={{ gap: 6 }}>
+      <Text fontSize={13} fontWeight="bold" color={theme.foreground}>
+        {entry.title}
+      </Text>
+      {entry.kind === "secret" ? (
+        <SecretRequestCard environmentId={entry.thread.environmentId} projectedItem={entry.row} />
+      ) : entry.kind === "plan" ? (
+        <>
+          <ProposedPlanCard
+            threadRef={entry.thread}
+            workspaceRoot={entry.child.worktreePath ?? project?.workspaceRoot ?? null}
+            planId={entry.requestId}
+            markdown={entry.markdown}
+          />
+          <RequestField
+            placeholder={m(msg("Request changes"))}
+            editable={!busy && canOperate}
+            onChange={setFeedback}
+          />
+          <Button
+            label={feedback.trim() ? m(msg("Send")) : m(msg("Approve"))}
+            disabled={busy || !canOperate}
+            onPress={async () => {
+              if (busy || !canOperate) return;
+              setBusy(true);
+              const result = await runAtomCommand(
+                appAtomRegistry,
+                threadEnvironment.startTurn,
+                childPlanResponse(entry, MessageId.make(randomUUID()), feedback),
+              );
+              if (result._tag === "Failure") setBusy(false);
+            }}
+          />
+        </>
+      ) : (
+        <PendingUserInputCard
+          threadRef={entry.thread}
+          request={entry.prompt}
+          canOperate={canOperate}
+          onStop={null}
+          composerShowsStop={false}
+        />
+      )}
+    </View>
+  );
+}
+
 export function ChildThreadApprovals(props: { readonly threadRef: ScopedThreadRef }) {
-  const approvals = useAtomValue(childThreadApprovalsAtom(props.threadRef));
-  if (approvals.length === 0) return null;
-  if (approvals.length === 1) {
-    const only = approvals[0]!;
-    return <ChildApproval entry={only} />;
-  }
+  const requests = useAtomValue(childThreadRequestsAtom(props.threadRef));
+  if (requests.length === 0) return null;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="never"
@@ -47,11 +116,8 @@ export function ChildThreadApprovals(props: { readonly threadRef: ScopedThreadRe
       layout={{ maxHeight: 280 }}
     >
       <ScrollViewContent layout={{ gap: 10 }}>
-        {approvals.map((entry) => (
-          <ChildApproval
-            key={`${entry.thread.environmentId}:${entry.thread.threadId}:${entry.approval.requestId}`}
-            entry={entry}
-          />
+        {requests.map((entry) => (
+          <ChildResponse key={childRequestKey(entry)} entry={entry} />
         ))}
       </ScrollViewContent>
     </ScrollView>
