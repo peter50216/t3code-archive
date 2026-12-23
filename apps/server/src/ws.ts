@@ -1,4 +1,4 @@
-import { createStaff } from "./project/Coordinators.ts";
+import { openStaff } from "./project/Coordinators.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -4611,7 +4611,7 @@ const layerWsRpc = (
             }),
           [WS_METHODS.projectsCreateStaff]: Effect.fn("Projects.createStaff")(
             function* (input) {
-              return yield* createStaff(input, {
+              return yield* openStaff(input, {
                 commandId: yield* serverCommandId("staff-chat"),
                 runtimeMode: "full-access",
                 interactionMode: "default",

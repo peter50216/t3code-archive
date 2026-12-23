@@ -42,7 +42,7 @@ import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
-import { ensureChief, migrateProjectChats } from "../../../project/Coordinators.ts";
+import { ensureChief, migrateProjectChats, openStaff } from "../../../project/Coordinators.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -1532,6 +1532,29 @@ it.effect(
           projectId: expect.stringMatching(/^t3:staff:/),
           link: expect.stringContaining("t3-thread://"),
         });
+        const blank = (id: string, scopedProjectIds: readonly ProjectId[] = []) =>
+          openStaff(
+            { title: "New Staff", untitled: true, scopedProjectIds },
+            {
+              commandId: CommandId.make(id),
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            },
+          ).pipe(Effect.provideContext(built));
+        const first = yield* blank("blank");
+        expect(yield* blank("reopen")).toEqual(first);
+        const scopedBlank = yield* blank("scoped", [projectId]);
+        expect(scopedBlank.threadId).not.toBe(first.threadId);
+        if (!newStaff || !("projectId" in newStaff)) return yield* Effect.die(newStaff);
+        expect(scopedBlank.projectId).not.toBe(newStaff.projectId);
+        expect(yield* blank("reopen-scoped", [projectId])).toEqual(scopedBlank);
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("name-blank"),
+          threadId: first.threadId,
+          title: "Planning",
+        });
+        expect((yield* blank("another")).threadId).not.toBe(first.threadId);
         yield* call("t3_staff_create", { title: "General" });
         yield* call("t3_staff_create", { title: "Everything", allProjects: true });
         const listed = (yield* call("t3_project_list", {})).at(-1)!.result;

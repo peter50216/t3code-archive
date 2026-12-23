@@ -68,7 +68,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import { environmentProjects } from "../state/projects";
-import { staffDialogAtom, StaffDialogHost, StaffScope } from "./StaffDialog";
+import { StaffDialogHost, StaffScope } from "./StaffDialog";
 import { SidebarDashboard } from "./sidebar/SidebarProjects";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
 import { projectStatuses } from "./chat/projectStatus";
@@ -152,15 +152,11 @@ it("defaults Staff scope to no projects and saves either all or individual proje
     </RegistryContext>,
   );
   await expect.element(screen.getByText("No projects")).toBeVisible();
-  await act(() =>
-    registry.set(staffDialogAtom, { kind: "create", environmentId: ref.environmentId }),
-  );
+  await screen.getByRole("button", { name: "Edit scope" }).click();
   const all = page.getByRole("checkbox", { name: "All projects" });
   const docs = page.getByRole("checkbox", { name: "Docs" });
   await expect.element(all).not.toBeChecked();
   await expect.element(docs).not.toBeChecked();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await screen.getByRole("button", { name: "Edit scope" }).click();
   await docs.click();
   await all.click();
   await expect.element(docs).toBeDisabled();
@@ -209,32 +205,34 @@ it("orders Staffs and supports settlement on hover and through the context menu"
   using _chief = vi
     .spyOn(environmentProjects, "chiefProjectAtom")
     .mockReturnValue(Atom.make(project(CHIEF_PROJECT_ID)));
-  using _staffs = vi
-    .spyOn(environmentProjects, "staffProjectsAtom")
-    .mockReturnValue(
-      Atom.make(
-        projects.map((p) => (p.title === "Archived" ? { ...p, archivedAt: p.createdAt } : p)),
-      ),
-    );
+  const registry = AtomRegistry.make();
+  stack.defer(() => registry.dispose());
+  const initial = projects.map((p) =>
+    p.title === "Archived" ? { ...p, archivedAt: p.createdAt } : p,
+  );
+  const staffProjects = Atom.make(initial);
+  using _staffs = vi.spyOn(environmentProjects, "staffProjectsAtom").mockReturnValue(staffProjects);
   using _ids = vi
     .spyOn(environmentProjects, "staffThreadIdAtom")
     .mockImplementation(({ projectId }) =>
       Atom.make(projectId === "Idle" ? null : ThreadId.make(projectId)),
     );
   await using screen = await render(
-    <SidebarProvider>
-      <style>{appCss}</style>
-      <SidebarStaffs
-        environments={[{ environmentId, canOperate: true, label: undefined }]}
-        overview={<SidebarDashboard dashboard={false} blocking={0} />}
-        chats={new Map(chats.map((chat) => [key(chat.id), chat]))}
-        statuses={statuses}
-        activeKey={null}
-        workerRows={new Map()}
-        navigate={navigate}
-      />
-      <StaffDialogHost />
-    </SidebarProvider>,
+    <RegistryContext value={registry}>
+      <SidebarProvider>
+        <style>{appCss}</style>
+        <SidebarStaffs
+          environments={[{ environmentId, canOperate: true, label: undefined }]}
+          overview={<SidebarDashboard dashboard={false} blocking={0} />}
+          chats={new Map(chats.map((chat) => [key(chat.id), chat]))}
+          statuses={statuses}
+          activeKey={null}
+          workerRows={new Map()}
+          navigate={navigate}
+        />
+        <StaffDialogHost />
+      </SidebarProvider>
+    </RegistryContext>,
   );
   const rows = () =>
     Array.from(
@@ -248,11 +246,24 @@ it("orders Staffs and supports settlement on hover and through the context menu"
   expect(getComputedStyle(create.element()).pointerEvents).toBe("none");
   await chief.hover();
   expect(getComputedStyle(create.element()).pointerEvents).toBe("auto");
+  command.mockResolvedValueOnce(AsyncResult.success({ threadId: ThreadId.make("blank") }));
   await create.click();
-  await expect.element(page.getByRole("dialog", { name: "New Staff" })).toBeVisible();
-  expect(navigate).not.toHaveBeenCalled();
-  await userEvent.keyboard("{Escape}");
+  expect(command).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { title: "New Staff", untitled: true, allProjects: false, scopedProjectIds: [] },
+  });
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(
+    scopeThreadRef(environmentId, ThreadId.make("blank")),
+  );
+  command.mockClear();
+  navigate.mockClear();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  const blank = project("blank");
+  for (const title of ["New Staff", "Plan a release", "Release schedule"]) {
+    await act(() => registry.set(staffProjects, [...initial, { ...blank, title }]));
+    await expect.element(screen.getByText(title, { exact: true })).toBeVisible();
+  }
+  await act(() => registry.set(staffProjects, initial));
   await chief.click();
   expect(navigate).toHaveBeenCalledWith(
     scopeThreadRef(environmentId, ThreadId.make(CHIEF_PROJECT_ID)),
@@ -357,6 +368,11 @@ it.each([1280, 390])(
     using stack = new DisposableStack();
     localStorage.setItem(tabKey, "true");
     stack.defer(() => localStorage.setItem(tabKey, "false"));
+    const create = vi
+      .fn()
+      .mockResolvedValue(AsyncResult.success({ threadId: ThreadId.make("blank") }));
+    vi.mocked(useOrchestrationCommand).mockReturnValue(create);
+    stack.defer(() => vi.mocked(useOrchestrationCommand).mockReset());
     const docs = project("Docs");
     const environmentId = docs.environmentId;
     const start = vi.fn();
@@ -423,15 +439,25 @@ it.each([1280, 390])(
       expect(getComputedStyle(fold.element()).height).toBe("32px");
     }
     const row = screen.getByRole("button", { name: "Docs, New Staff" });
-    await row.click();
-    await expect.element(page.getByRole("checkbox", { name: "Docs" })).toBeChecked();
-    await expect.element(page.getByRole("checkbox", { name: "Code" })).not.toBeChecked();
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "New Staff" }).click();
-    await expect.element(page.getByRole("checkbox", { name: "Docs" })).toBeChecked();
+    for (const contextMenu of [false, true]) {
+      if (contextMenu) {
+        await row.click({ button: "right" });
+        await page.getByRole("menuitem", { name: "New Staff" }).click();
+      } else await row.click();
+      expect(create).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: {
+          title: "New Staff",
+          untitled: true,
+          allProjects: false,
+          scopedProjectIds: [docs.id],
+        },
+      });
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/blank"));
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      create.mockClear();
+    }
     expect(start).not.toHaveBeenCalled();
-    await page.getByRole("button", { name: "Cancel" }).click();
   },
 );
 

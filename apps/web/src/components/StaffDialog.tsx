@@ -4,8 +4,9 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedProjectRef,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -13,7 +14,7 @@ import { useProject, useProjects } from "~/state/entities";
 import { environmentProjects, projectEnvironment } from "~/state/projects";
 import { useEnvironmentScope } from "~/state/session";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { buildThreadRouteParams } from "~/threadRoutes";
+import { threadEnvironment } from "~/state/threads";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -27,9 +28,24 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 
-type StaffAction =
-  | { kind: "create"; environmentId: EnvironmentId; projectId?: ScopedProjectRef["projectId"] }
-  | ({ kind: "scope" | "rename" } & ScopedProjectRef);
+export function useNewStaff(navigate: (ref: ScopedThreadRef) => void) {
+  const gt = useGT();
+  const create = useOrchestrationCommand(projectEnvironment.createStaff);
+  return async (environmentId: EnvironmentId, projectId?: ScopedProjectRef["projectId"]) => {
+    const result = await create({
+      environmentId,
+      input: {
+        title: gt`New Staff`,
+        untitled: true,
+        allProjects: false,
+        scopedProjectIds: projectId ? [projectId] : [],
+      },
+    });
+    if (result._tag === "Success") navigate(scopeThreadRef(environmentId, result.value.threadId));
+  };
+}
+
+type StaffAction = { kind: "scope" | "rename" } & ScopedProjectRef;
 export const staffDialogAtom = Atom.make<StaffAction | null>(null);
 
 export function StaffScope({
@@ -80,13 +96,11 @@ export function StaffDialogHost() {
 function StaffDialog({ action, close }: { action: StaffAction; close: () => void }) {
   const gt = useGT();
   const { environmentId } = action;
-  const project = useProject(action.kind === "create" ? null : action);
+  const project = useProject(action);
   const scope = useAtomValue(
     action.kind === "scope" ? environmentProjects.staffScopeAtom(action) : emptyScope,
   );
-  const [selected, setSelected] = useState(
-    action.kind === "create" && action.projectId ? [action.projectId] : scope.scopedProjectIds,
-  );
+  const [selected, setSelected] = useState(scope.scopedProjectIds);
   const [allProjects, setAllProjects] = useState(scope.allProjects);
   const [title, setTitle] = useState(project?.title ?? "");
   const [busy, setBusy] = useState(false);
@@ -94,36 +108,23 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
   const projects = useProjects().filter((p) => p.environmentId === environmentId);
   const choices = projects.filter((p) => !p.isScratch && !p.archivedAt);
   const available = new Set(choices.map((p) => p.id));
-  const create = useOrchestrationCommand(projectEnvironment.createStaff);
+  const threadId = useAtomValue(environmentProjects.staffThreadIdAtom(action));
+  const rename = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const update = useOrchestrationCommand(projectEnvironment.update);
   const updateScope = useOrchestrationCommand(projectEnvironment.updateStaffScope);
-  const navigate = useNavigate();
 
   const disabled = busy || !canOperate || (action.kind !== "scope" && !title.trim());
   const submit = async () => {
     if (disabled) return;
     setBusy(true);
-    if (action.kind === "create") {
-      const result = await create({
-        environmentId,
-        input: { title: title.trim(), allProjects, scopedProjectIds: selected },
-      });
-      setBusy(false);
-      if (result._tag !== "Success") return;
-      close();
-
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, result.value.threadId)),
-      });
-      return;
-    }
     const result =
       action.kind === "rename"
-        ? await update({
-            environmentId,
-            input: { projectId: action.projectId, title: title.trim() },
-          })
+        ? threadId
+          ? await rename({ environmentId, input: { threadId, title: title.trim() } })
+          : await update({
+              environmentId,
+              input: { projectId: action.projectId, title: title.trim() },
+            })
         : await updateScope({
             environmentId,
             input: { projectId: action.projectId, allProjects, scopedProjectIds: selected },
@@ -140,13 +141,7 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>
-            {action.kind === "create"
-              ? gt`New Staff`
-              : action.kind === "rename"
-                ? gt`Rename`
-                : gt`Edit scope`}
-          </DialogTitle>
+          <DialogTitle>{action.kind === "rename" ? gt`Rename` : gt`Edit scope`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <form
@@ -222,7 +217,7 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={close}>{gt`Cancel`}</Button>
           <Button type="submit" form="staff-form" disabled={disabled}>
-            {action.kind === "create" ? gt`Create` : gt`Save`}
+            {gt`Save`}
           </Button>
         </DialogFooter>
       </DialogPopup>

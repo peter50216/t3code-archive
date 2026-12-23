@@ -1880,7 +1880,10 @@ const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
 });
 
 const WsProjectsCreateStaffRpc = Rpc.make(WS_METHODS.projectsCreateStaff, {
-  payload: ProjectCreateStaffInput,
+  payload: Schema.Struct({
+    ...ProjectCreateStaffInput.fields,
+    untitled: Schema.optionalKey(Schema.Boolean),
+  }),
   success: ProjectCreateStaffResult,
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });

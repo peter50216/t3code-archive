@@ -10,7 +10,7 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -287,7 +287,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
-import { staffDialogAtom } from "./StaffDialog";
+import { useNewStaff } from "./StaffDialog";
 import {
   SidebarDashboard,
   SidebarProjects,
@@ -1477,10 +1477,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const ref = scopeProjectRef(target.environmentId, target.id);
     return projectsTab ? ref : readNewThreadProjectRef(ref);
   }
-  const editStaff = useAtomSet(staffDialogAtom);
+  const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
+    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
+      clearSelection();
+    }
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    return router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+      ...(state ? { state } : {}),
+    });
+  };
+
+  const newStaff = useNewStaff(navigateToThread);
   const startStaff = (ref: ScopedProjectRef) => {
     if (isMobile) setOpenMobile(false);
-    editStaff({ kind: "create", ...ref });
+    void newStaff(ref.environmentId, ref.projectId);
   };
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
@@ -1818,20 +1832,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return mapping;
   })();
-
-  const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
-    if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
-      clearSelection();
-    }
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    return router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(threadRef),
-      ...(state ? { state } : {}),
-    });
-  };
 
   const workerRows = new Map<string, ReactNode>();
   for (const [key, workers] of crossProjectWorkers(allThreads)) {

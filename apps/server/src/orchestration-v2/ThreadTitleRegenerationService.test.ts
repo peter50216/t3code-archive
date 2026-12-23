@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -49,9 +50,11 @@ const adapter = {
 
 function makeHarness(
   options: {
+    readonly staffId?: ProjectId;
     readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
   } = {},
 ) {
+  const targetProjectId = options.staffId ?? projectId;
   const layerDatabase = SqlitePersistence.layerMemory;
   const generateThreadTitle = vi.fn(
     options.generateTitle ?? (() => Effect.succeed({ title: "Generated title" })),
@@ -70,9 +73,9 @@ function makeHarness(
     Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
       projects.apply({
         sequence: 0,
-        eventId: EventId.make(`created:${projectId}`),
+        eventId: EventId.make(`created:${targetProjectId}`),
         aggregateKind: "project",
-        aggregateId: projectId,
+        aggregateId: targetProjectId,
         occurredAt: createdAt,
         commandId: null,
         causationEventId: null,
@@ -80,8 +83,8 @@ function makeHarness(
         metadata: {},
         type: "project.created",
         payload: {
-          projectId,
-          title: "Project",
+          projectId: targetProjectId,
+          title: options.staffId ? "New Staff" : "Project",
           workspaceRoot: "/repo",
           defaultModelSelection: modelSelection,
           scripts: [],
@@ -95,6 +98,7 @@ function makeHarness(
     layer: Layer.mergeAll(
       layerOrchestrator,
       layerProject,
+      ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
       EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
       layerDatabase,
     ),
@@ -384,6 +388,73 @@ describe("ThreadTitleRegenerationService", () => {
         }
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect.each(["blank", "named", "renamed", "pending rename"] as const)(
+    "keeps the Staff project and chat title together for a %s Staff",
+    (kind) =>
+      Effect.gen(function* () {
+        const staffId = ProjectId.make("t3:staff:topic");
+        const harness = makeHarness({ staffId });
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const projects = yield* ProjectStore.ProjectStoreV2;
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = ThreadId.make("staff-chat");
+          const messageId = MessageId.make("first");
+          const requestId = CommandId.make("send");
+          const check = (title: string) =>
+            Effect.gen(function* () {
+              assert.equal((yield* threads.getThreadProjection(threadId)).thread.title, title);
+              assert.equal(Option.getOrThrow(yield* projects.get(staffId)).title, title);
+            });
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create"),
+            threadId,
+            projectId: staffId,
+            title: "New Staff",
+            titleRenamed: kind === "named",
+            projectChat: {},
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const rename = threads.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("rename"),
+            threadId,
+            title: "Manual",
+          });
+          if (kind === "renamed") yield* rename;
+          yield* threads.dispatch({
+            type: "message.dispatch",
+            commandId: requestId,
+            threadId,
+            messageId,
+            text: "Plan a release",
+            titleSeed: "Plan a release",
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: "defer_start" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* check(
+            kind === "named" ? "New Staff" : kind === "renamed" ? "Manual" : "Plan a release",
+          );
+          if (kind === "pending rename") yield* rename;
+          yield* service.execute({ threadId, requestId, kind: { type: "initial", messageId } });
+          yield* check(
+            kind === "blank" ? "Generated title" : kind === "named" ? "New Staff" : "Manual",
+          );
+          assert.equal(harness.generateThreadTitle.mock.calls.length, kind === "blank" ? 1 : 0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("arms and clears the regeneration marker through metadata commands", () =>

@@ -1010,7 +1010,7 @@ export interface ProjectionStoreV2Shape {
     scope?: StaffProjectScope,
   ) => Effect.Effect<ProjectChatRecords, ProjectionStoreV2Error>;
   readonly listStaffChats: (
-    legacy?: boolean,
+    filter?: "legacy" | "blank",
   ) => Effect.Effect<ReadonlyArray<StaffChatRow>, ProjectionStoreV2Error>;
   readonly findProjectChat: (
     projectId: ProjectId,
@@ -14328,14 +14328,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
-    const listStaffChats = Effect.fn("ProjectionStore.listStaffChats")(function* (legacy = false) {
+    const listStaffChats = Effect.fn("ProjectionStore.listStaffChats")(function* (
+      filter?: "legacy" | "blank",
+    ) {
       return yield* sql<StaffChatRow>`
         SELECT t.project_id AS "projectId", t.thread_id AS "threadId",
           json_extract(t.payload_json, '$.projectChat.focus') AS focus,
           json_extract(t.payload_json, '$.settledAt') IS NOT NULL AS settled
         FROM orchestration_v2_projection_threads t
-        WHERE (t.project_id GLOB ${STAFF_PROJECT_ID_PREFIX + "*"}) = ${legacy ? 0 : 1} AND ${activeListedShellSql}
+        WHERE (t.project_id GLOB ${STAFF_PROJECT_ID_PREFIX + "*"}) = ${filter === "legacy" ? 0 : 1} AND ${activeListedShellSql}
           AND json_type(t.payload_json, '$.projectChat') = 'object'
+          ${
+            filter === "blank"
+              ? sql`AND json_extract(t.payload_json, '$.titleRenamed') = 0
+            AND json_extract(t.payload_json, '$.settledAt') IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_messages m WHERE m.thread_id = t.thread_id
+            )`
+              : sql``
+          }
       `;
     }, Effect.mapError(shellSnapshotReadError));
 

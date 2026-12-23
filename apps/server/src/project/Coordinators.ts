@@ -1,5 +1,6 @@
 import {
   CHIEF_PROJECT_ID,
+  staffProjectScope,
   CommandId,
   type ProjectCreateStaffInput,
   type RuntimeMode,
@@ -14,8 +15,33 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { ManagedProjectFolders } from "./ManagedProjectFolders.ts";
 import { ProjectService } from "./ProjectService.ts";
 
+export const openStaff = Effect.fn("Coordinators.openStaff")(function* (
+  input: ProjectCreateStaffInput & { readonly untitled?: boolean },
+  options: Parameters<typeof createStaff>[1],
+) {
+  const projects = yield* ProjectService;
+  if (input.untitled) {
+    const store = yield* ProjectionStoreV2;
+    const settings = yield* (yield* ServerSettingsService).getSettings;
+    for (const { projectId, threadId } of yield* store.listStaffChats("blank")) {
+      if (projectId === CHIEF_PROJECT_ID) continue;
+      const scope = staffProjectScope(projectId, settings.projectSettingsOverrides[projectId]);
+      const requested = staffProjectScope(projectId, input);
+      if (
+        scope.allProjects !== requested.allProjects ||
+        scope.scopedProjectIds.length !== requested.scopedProjectIds.length ||
+        !scope.scopedProjectIds.every((id) => requested.scopedProjectIds.includes(id))
+      )
+        continue;
+      const project = yield* projects.getById(projectId);
+      if (Option.isSome(project) && !project.value.archivedAt) return { projectId, threadId };
+    }
+  }
+  return yield* createStaff(input, options);
+});
+
 export const createStaff = Effect.fn("Coordinators.createStaff")(function* (
-  input: ProjectCreateStaffInput,
+  { untitled, ...input }: ProjectCreateStaffInput & { readonly untitled?: boolean },
   options: {
     commandId: CommandId;
     runtimeMode: RuntimeMode;
@@ -27,7 +53,7 @@ export const createStaff = Effect.fn("Coordinators.createStaff")(function* (
   const orchestrator = yield* OrchestratorV2;
   const projectId = yield* folders.createStaffProject(input);
   const { threadId } = yield* orchestrator
-    .ensureProjectChat({ projectId, ...options })
+    .ensureProjectChat({ projectId, ...options, untitled: untitled === true })
     .pipe(
       Effect.onError(() =>
         projects
@@ -58,7 +84,7 @@ export const migrateProjectChats = Effect.fn("Coordinators.migrateProjectChats")
   const projects = yield* ProjectService;
   const settings = yield* ServerSettingsService;
   const orchestrator = yield* OrchestratorV2;
-  for (const { projectId: sourceProjectId, threadId } of yield* store.listStaffChats(true)) {
+  for (const { projectId: sourceProjectId, threadId } of yield* store.listStaffChats("legacy")) {
     const source = yield* projects.getById(sourceProjectId);
     if (Option.isNone(source)) continue;
 

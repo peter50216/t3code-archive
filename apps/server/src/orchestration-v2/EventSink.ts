@@ -1,5 +1,8 @@
 import {
   CommandId,
+  EventId,
+  CHIEF_PROJECT_ID,
+  isStaffProjectId,
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
@@ -1153,6 +1156,50 @@ const layerBase: Layer.Layer<
         return { receipt: existing.value, storedEvents };
       });
 
+    // Keep the two shell entries in the same transaction, including the seed and a later rename.
+    const syncStaffTitle = Effect.fnUntraced(function* (
+      events: readonly OrchestrationV2StoredEvent[],
+    ) {
+      const event = events.findLast(
+        ({ event }) =>
+          event.type === "thread.metadata-updated" &&
+          event.payload.projectChat &&
+          isStaffProjectId(event.payload.projectId),
+      )?.event;
+      if (event?.type !== "thread.metadata-updated") return;
+      const { projectId, title } = event.payload;
+      if (
+        projectId === CHIEF_PROJECT_ID ||
+        events.some(
+          ({ event }) => event.type === "thread.created" && event.payload.projectId === projectId,
+        )
+      )
+        return;
+      const previous = yield* projectionStore.getThread(event.threadId);
+      if (previous.title === title) return;
+      const project = yield* projectStore.get(projectId);
+      if (
+        Option.isNone(project) ||
+        (project.value.title !== previous.title && !event.payload.titleRenamed)
+      )
+        return;
+      const occurredAt = DateTime.formatIso(event.occurredAt);
+      const updated = yield* eventStore.appendProjectEvent({
+        eventId: EventId.make(`staff-title:${event.id}`),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt,
+        commandId: null,
+        causationEventId: event.id,
+        correlationId: null,
+        metadata: {},
+        type: "project.meta-updated",
+        payload: { projectId, title, updatedAt: occurredAt },
+      });
+      yield* projectStore.apply(updated);
+      return updated;
+    });
+
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
     ) {
@@ -1245,6 +1292,7 @@ const layerBase: Layer.Layer<
               new Error(`Command ${input.commandId} produced no orchestration events.`),
             );
           }
+          const staffTitle = yield* syncStaffTitle(storedEvents);
           const outcomes = yield* applyStoredEvents(storedEvents);
           const cancelledEffectIds = yield* cancelUnsettledEffects(
             input.threadId,
@@ -1261,7 +1309,14 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
-          return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
+          return {
+            receipt,
+            storedEvents,
+            outcomes,
+            staffTitle,
+            committed: true as const,
+            cancelledEffectIds,
+          };
         }),
         (result) =>
           Effect.gen(function* () {
@@ -1272,7 +1327,10 @@ const layerBase: Layer.Layer<
                 input.effects.length,
               );
             }
-            if (result.committed) yield* publishStoredEvents(result.storedEvents, result.outcomes);
+            if (result.committed) {
+              yield* publishStoredEvents(result.storedEvents, result.outcomes);
+              if (result.staffTitle) yield* eventStore.publishCommitted([result.staffTitle]);
+            }
           }),
         "command",
       );

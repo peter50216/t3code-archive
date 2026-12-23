@@ -27,7 +27,7 @@ import { readUnloadedThreadCount } from "~/state/olderSettledShelf";
 import { environmentProjects, projectEnvironment } from "~/state/projects";
 import { environmentShell } from "~/state/shell";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { staffDialogAtom } from "../StaffDialog";
+import { staffDialogAtom, useNewStaff } from "../StaffDialog";
 import { StartProjectChat } from "../chat/ProjectChatEntry";
 import { ProjectStatusBadge } from "../chat/ProjectStatusBadge";
 import { groupStaffs, isStaffChatSettled, type ProjectStatus } from "../chat/projectStatus";
@@ -127,7 +127,7 @@ export function SidebarStaffs({
 
 function ChiefRow({ label, ...props }: StaffProps & { label: string | undefined }) {
   const gt = useGT();
-  const edit = useAtomSet(staffDialogAtom);
+  const newStaff = useNewStaff(props.navigate);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const chief = useAtomValue(environmentProjects.chiefProjectAtom(props.environmentId));
   if (!props.canOperate && !chief) return null;
@@ -153,7 +153,7 @@ function ChiefRow({ label, ...props }: StaffProps & { label: string | undefined 
               event.preventDefault();
               event.stopPropagation();
               if (isMobile) setOpenMobile(false);
-              edit({ kind: "create", environmentId: props.environmentId });
+              void newStaff(props.environmentId);
             }}
           >
             <PlusIcon />

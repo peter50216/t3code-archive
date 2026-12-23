@@ -110,8 +110,8 @@ import {
   type RefObject,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
-import { StaffDialogHost, staffDialogAtom } from "./StaffDialog";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { StaffDialogHost, useNewStaff } from "./StaffDialog";
+import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -612,7 +612,9 @@ function OpenCommandPaletteDialog(props: {
             : null;
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
-  const openStaff = useAtomSet(staffDialogAtom);
+  const openStaff = useNewStaff((ref) =>
+    navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),
+  );
   const isStaff = !!activeThread && isStaffProjectId(activeThread.projectId);
   const activeCopyProject = activeCopyThreadOrDraft
     ? projects.find(
@@ -1998,7 +2000,7 @@ function OpenCommandPaletteDialog(props: {
       description: option.label,
       icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        openStaff({ kind: "create", environmentId: option.environmentId });
+        await openStaff(option.environmentId);
       },
     });
   }

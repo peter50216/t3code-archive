@@ -548,6 +548,7 @@ export interface OrchestratorV2Shape {
     readonly title: string;
   }) => Effect.Effect<void, OrchestratorProjectionError>;
   readonly ensureProjectChat: (input: {
+    readonly untitled?: boolean;
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
     readonly runtimeMode: RuntimeMode;
@@ -971,6 +972,11 @@ function pendingThreadTitleGenerationEffect(
   };
 }
 
+// Older Staffs always had an explicit name. A blank Staff records false even before its first send.
+function hasChosenTitle(thread: OrchestrationV2AppThread) {
+  return thread.titleRenamed ?? (!!thread.projectChat && isStaffProjectId(thread.projectId));
+}
+
 // Clients seed a new thread with its first message, and empty threads start as "New thread" or
 // an agent's placeholder. Any other title on a thread without messages was chosen on purpose.
 // A fork or side chat starts with a title its first message replaces, so only a rename keeps it.
@@ -978,7 +984,8 @@ function hasTitleSetBeforeFirstMessage(
   thread: OrchestrationV2AppThread,
   titleSeed: string | undefined,
 ): boolean {
-  if (thread.titleRenamed === true) return true;
+  if (hasChosenTitle(thread)) return true;
+  if (thread.projectChat && isStaffProjectId(thread.projectId)) return false;
   const title = thread.title.trim();
   return (
     thread.forkedFrom === null &&
@@ -5112,7 +5119,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       id: command.threadId,
       projectId: command.projectId,
       title: command.title,
-      ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
+      ...(command.titleRenamed === undefined ? {} : { titleRenamed: command.titleRenamed }),
       providerInstanceId: command.modelSelection.instanceId,
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
@@ -9194,7 +9201,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (seedsUntitledThread ||
         (command.createdBy === "user" &&
           // A draft opened by `/compact` is titled after it, so only a chosen title stays here.
-          projection.thread.titleRenamed !== true &&
+          !hasChosenTitle(projection.thread) &&
           (yield* onlyMaintenanceHistory)))
     ) {
       const now = yield* DateTime.now;
@@ -21803,6 +21810,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const command = {
             ...create,
             [ensuredProjectChat]: true,
+            ...(isStaffProjectId(projectId) ? { titleRenamed: !input.untitled } : {}),
             projectId,
             threadId,
             title: isStaffProjectId(projectId)
