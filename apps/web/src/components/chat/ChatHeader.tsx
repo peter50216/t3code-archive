@@ -64,6 +64,7 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   isProjectChat?: boolean;
+  progressTarget?: HTMLSpanElement | null;
   isStaff?: boolean;
   onOpenProjectChatSettings?: (() => void) | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
@@ -93,6 +94,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle,
   isProjectChat,
+  progressTarget,
   isStaff,
   onOpenProjectChatSettings,
   activeThreadLinkOrigin,
@@ -121,6 +123,18 @@ export const ChatHeader = memo(function ChatHeader({
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The fixed controls grow as worker counts change.
+  useEffect(() => {
+    const header = breadcrumbContainerRef.current;
+    if (!header || !progressTarget) return;
+    const stopObserving = observeResize(progressTarget, ([entry]) => {
+      if (entry) header.style.marginRight = `calc(${entry.contentRect.width}px + 0.25rem)`;
+    });
+    return () => {
+      stopObserving();
+      header.style.removeProperty("margin-right");
+    };
+  }, [progressTarget]);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const canOperateThread = useEnvironmentScope(

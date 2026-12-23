@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { Toggle } from "../ui/toggle";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentProjects } from "~/state/projects";
 import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
@@ -50,6 +53,7 @@ import { ProjectChatSettingsDialog } from "./ProjectChatSettingsDialog";
 import { ProjectChatUsage } from "./ProjectChatUsage";
 
 interface Props {
+  progressTarget: HTMLSpanElement | null | undefined;
   thread: EnvironmentThreadShell | null;
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns" | "attempts"> | null;
   tasks: ReadonlyArray<OrchestrationV2Subagent>;
@@ -114,6 +118,7 @@ function WorkStatus({ task }: { task: OrchestrationV2Subagent }) {
 }
 
 function ProjectChat({
+  progressTarget,
   thread,
   projection,
   tasks,
@@ -191,6 +196,20 @@ function ProjectChat({
     gt`Progress`,
     ...badges.map(({ label, count }) => `${label} ${count}`),
   ].join(", ");
+  const progressContent = (
+    <>
+      <T>Progress</T>
+      {badges.map(({ Icon, color, count }) => (
+        <span key={color} className="inline-flex items-center gap-0.5 tabular-nums">
+          <Icon className={cn("size-3.5", color)} />
+          {count}
+        </span>
+      ))}
+    </>
+  );
+  const showProgress = progressTarget === undefined && (sheet || !open);
+  const showQuestions = (sheet || !open) && questionCount > 0;
+  const showToolbar = showProgress || showQuestions || pins.length > 0;
   const settleWorker = (threadId: ThreadId) =>
     settle({ environmentId: thread.environmentId, input: { threadId } });
   const recent = useDestinationThreadShells(open || pins.length > 0)
@@ -578,11 +597,30 @@ function ProjectChat({
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {(sheet || !open || pins.length > 0 || lastResult) && (
+        {progressTarget &&
+          createPortal(
+            <SharedTooltipTrigger
+              render={<span className="flex" />}
+              label={progressLabel}
+              side="bottom"
+            >
+              <Toggle
+                size="sm"
+                variant="ghost"
+                aria-label={progressLabel}
+                pressed={open}
+                onPressedChange={setOpen}
+              >
+                {progressContent}
+              </Toggle>
+            </SharedTooltipTrigger>,
+            progressTarget,
+          )}
+        {(showToolbar || lastResult) && (
           <div className="flex min-w-0 shrink-0 flex-col gap-1 border-b px-3 py-1.5">
-            {(sheet || !open || pins.length > 0) && (
+            {showToolbar && (
               <div className="flex min-w-0 items-center gap-1.5">
-                {(sheet || !open) && (
+                {showProgress && (
                   <Button
                     size="sm"
                     variant="ghost-muted"
@@ -590,13 +628,7 @@ function ProjectChat({
                     title={progressLabel}
                     onClick={() => setOpen(!open)}
                   >
-                    <T>Progress</T>
-                    {badges.map(({ Icon, color, count }) => (
-                      <span key={color} className="inline-flex items-center gap-0.5 tabular-nums">
-                        <Icon className={cn("size-3.5", color)} />
-                        {count}
-                      </span>
-                    ))}
+                    {progressContent}
                   </Button>
                 )}
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
@@ -620,7 +652,7 @@ function ProjectChat({
                     );
                   })}
                 </div>
-                {(sheet || !open) && questionCount > 0 && (
+                {showQuestions && (
                   <Button size="sm" variant="secondary" onClick={focusRequests}>
                     <MessageCircleQuestionIcon />
                     <span className="max-sm:sr-only">
