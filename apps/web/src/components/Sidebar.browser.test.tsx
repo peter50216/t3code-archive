@@ -28,7 +28,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -60,6 +60,9 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
+import { environmentProjects } from "../state/projects";
+import { SidebarStaffs } from "./sidebar/SidebarStaffs";
+import { projectStatuses } from "./chat/projectStatus";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -116,12 +119,65 @@ function project(id: string): Project {
   };
 }
 
+it("orders Staffs by status, keeps archived Staffs separate and opens actions on right-click", async () => {
+  const projects = ["Done", "Idle", "Working", "Settled", "Archived", "Pending"].map(project);
+  const environmentId = EnvironmentId.make("local");
+  const chats = projects.map(({ id, title }) => ({
+    ...makeThreadFixture({ environmentId, projectId: id, id: ThreadId.make(title) }),
+    projectChat: {},
+    settledAt: title === "Settled" ? "2026-02-01T00:00:00.000Z" : null,
+    hasPendingApprovals: title === "Pending",
+    runningSubagentCount: title === "Working" ? 1 : 0,
+  }));
+  const statuses = projectStatuses(chats, {});
+  const key = (id: string) => scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(id)));
+  statuses.set(key("Done"), { kind: "done", count: 0, activity: 10 });
+  using _staffs = vi
+    .spyOn(environmentProjects, "staffProjectsAtom")
+    .mockReturnValue(
+      Atom.make(
+        projects.map((p) => (p.title === "Archived" ? { ...p, archivedAt: p.createdAt } : p)),
+      ),
+    );
+  using _ids = vi
+    .spyOn(environmentProjects, "staffThreadIdAtom")
+    .mockImplementation(({ projectId }) => Atom.make(ThreadId.make(projectId)));
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarStaffs
+        environmentId={environmentId}
+        chats={new Map(chats.map((chat) => [key(chat.id), chat]))}
+        statuses={statuses}
+        label={undefined}
+        activeKey={null}
+        workerRows={new Map()}
+        canOperate
+        navigate={vi.fn()}
+      />
+    </SidebarProvider>,
+  );
+  const rows = () =>
+    Array.from(
+      screen.container.querySelectorAll('[data-sidebar="menu-button"]'),
+      (row) => row.querySelector("span")?.textContent,
+    );
+  expect(rows()).toEqual(["Pending", "Working", "Done", "Idle"]);
+  await screen.getByRole("button", { name: /Pending/ }).click({ button: "right" });
+  await expect.element(page.getByRole("menuitem", { name: "Edit scope" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("button", { name: "Show archived" }).click();
+  expect(rows()).toEqual(["Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
+});
+
 // The thread list and its controls belong to General.
 const tabKey = "sidebar-projects-tab";
 localStorage.setItem(tabKey, "false");
 
 it("opens the dashboard by default and remembers the selected tab on the next home visit", async () => {
   using stack = new DisposableStack();
+  const foldKey = "sidebar-projects-collapsed";
+  localStorage.removeItem(foldKey);
+  stack.defer(() => localStorage.removeItem(foldKey));
   localStorage.removeItem(tabKey);
   stack.defer(() => localStorage.setItem(tabKey, "false"));
   using _context = vi.spyOn(HomeRoute, "useRouteContext").mockReturnValue({
@@ -154,8 +210,23 @@ it("opens the dashboard by default and remembers the selected tab on the next ho
   {
     await using screen = await render(sidebar);
     await expect
-      .element(screen.getByRole("button", { name: "Projects", exact: true }))
+      .element(screen.getByRole("button", { name: "Projects", exact: true, pressed: true }))
       .toHaveAttribute("aria-pressed", "true");
+    const toggle = screen.getByRole("heading", { name: "Projects" }).getByRole("button");
+    const row = screen.getByRole("button", { name: "active", exact: true });
+    await row.click({ button: "right" });
+    await expect.element(page.getByRole("menuitem", { name: "Project settings" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await toggle.click();
+    await expect.element(row).not.toBeInTheDocument();
+    expect(localStorage.getItem(foldKey)).toBe("true");
+  }
+  {
+    await using screen = await render(sidebar);
+    const toggle = screen.getByRole("heading", { name: "Projects" }).getByRole("button");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect.element(screen.getByRole("button", { name: "active", exact: true })).toBeVisible();
     await screen.getByRole("button", { name: "General", exact: true }).click();
   }
   vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);

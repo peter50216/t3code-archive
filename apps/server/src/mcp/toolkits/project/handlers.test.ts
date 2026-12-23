@@ -71,6 +71,7 @@ const clientLaunchHarness = (input: {
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
+  readonly staffScope?: readonly ProjectId[];
   readonly defaultAutoPull?: boolean;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
@@ -124,6 +125,13 @@ const clientLaunchHarness = (input: {
       ...(input.defaultThreadEnvMode === undefined
         ? {}
         : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+      ...(input.staffScope &&
+        input.callerThread && {
+          projectSettingsFolded: true,
+          projectSettingsOverrides: {
+            [input.callerThread.projectId]: { scopedProjectIds: input.staffScope },
+          },
+        }),
       ...(input.overrideModel === undefined
         ? {}
         : {
@@ -343,6 +351,7 @@ it.effect(
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
           readonly overrideModel?: ModelSelection;
+          readonly staffScope?: readonly ProjectId[];
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
         },
@@ -1147,6 +1156,35 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
         code: "invalid_request",
         message: expect.stringMatching(/scratch|no project/i),
       });
+    }),
+  ),
+);
+
+it.effect("allows a Staff to edit memory only for explicitly scoped projects outside its own", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched: [],
+        callerThread: {
+          ...liveThreadShell(ThreadId.make("thread:staff"), { runtimeMode: "auto" }),
+          projectId: ProjectId.make("t3:staff:lead"),
+          projectChat: {},
+        },
+        staffScope: [ProjectId.make("project:client-target")],
+      });
+      const projectMemory = { type: "addDecision", decision: "Use SQLite" } as const;
+      const saved = yield* call("t3_project_update", { projectId, projectMemory });
+      expect((yield* readProjectMemory(saved.at(-1)?.result)).projectMemory.decisions).toHaveLength(
+        1,
+      );
+      for (const update of [
+        { projectId, projectMemory, scripts: [] },
+        { projectId: ProjectId.make("project:other"), projectMemory },
+      ]) {
+        const reply = yield* call("t3_project_update", update);
+        expect(reply.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+      }
     }),
   ),
 );

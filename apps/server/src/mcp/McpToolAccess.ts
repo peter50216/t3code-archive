@@ -364,10 +364,10 @@ const fullAccessRequired =
 const changesEnvironment = "change projects or environment settings";
 
 /** Recheck after waits before writing; caller modes may have changed. */
-export const writesEnvironment = <P, A, E, R>(
+export const writesEnvironment = <P, A, E, R, S = never>(
   handle: (
     params: P,
-    check: Effect.Effect<Caller, OrchestratorMcpFailure, CheckServices>,
+    check: Effect.Effect<Caller, OrchestratorMcpFailure, CheckServices | S>,
   ) => Effect.Effect<A, E, R>,
   options?: {
     /**
@@ -375,7 +375,10 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
-    readonly memoryOnlyProject?: (params: P) => ProjectId | undefined;
+    readonly canEditMemory?: (
+      params: P,
+      callerProject: ProjectId,
+    ) => Effect.Effect<boolean, OrchestratorMcpFailure, S>;
   },
 ) => {
   const check = (params: P) =>
@@ -392,9 +395,17 @@ export const writesEnvironment = <P, A, E, R>(
           !scope.thread?.subagent &&
           limits.interactionMode === "default" &&
           (limits.runtimeMode === "auto" || limits.runtimeMode === "auto-accept-edits") &&
-          options?.memoryOnlyProject?.(params) === caller.projectId
+          options?.canEditMemory
         )
-          return Effect.void;
+          return options
+            .canEditMemory(params, caller.projectId)
+            .pipe(
+              Effect.flatMap((allowed) =>
+                allowed
+                  ? Effect.void
+                  : assertFullAccessNamingLink(context, fullAccessRequired, changesEnvironment),
+              ),
+            );
         return assertFullAccessNamingLink(context, fullAccessRequired, changesEnvironment);
       }),
     );

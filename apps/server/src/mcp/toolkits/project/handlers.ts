@@ -1,4 +1,5 @@
 import {
+  CHIEF_PROJECT_ID,
   CommandId,
   type EnvironmentId,
   GitRefName,
@@ -1139,8 +1140,29 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         return yield* projectWithRoles(updated);
       }),
     {
-      memoryOnlyProject: ({ projectId, projectMemory, environmentId: _, ...settings }) =>
-        projectMemory && Object.keys(settings).length === 0 ? projectId : undefined,
+      canEditMemory: (
+        { projectId, projectMemory, environmentId: _, ...settings },
+        callerProject,
+      ) => {
+        if (!projectMemory || Object.keys(settings).length) return Effect.succeed(false);
+        if (projectId === callerProject) return Effect.succeed(true);
+        if (
+          !isStaffProjectId(callerProject) ||
+          callerProject === CHIEF_PROJECT_ID ||
+          isStaffProjectId(projectId)
+        )
+          return Effect.succeed(false);
+        return Effect.gen(function* () {
+          const saved = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+            Effect.mapError(unavailable),
+          );
+          // An empty scope gives a Staff visibility across projects, not permission to edit all memory.
+          return (
+            saved.projectSettingsOverrides[callerProject]?.scopedProjectIds?.includes(projectId) ??
+            false
+          );
+        });
+      },
     },
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>

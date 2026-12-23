@@ -5,8 +5,10 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { projectStatuses, type ProjectStatus } from "../chat/projectStatus";
 import { useUiStateStore } from "~/uiStateStore";
 import { Link } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { T } from "gt-react";
-import { LayoutDashboardIcon, FolderIcon } from "lucide-react";
+import { ChevronRightIcon, LayoutDashboardIcon, FolderIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { useOpenQuestionCount } from "../questions/useOpenQuestions";
 import { Badge } from "../ui/badge";
@@ -71,6 +73,11 @@ export function SidebarProjects({
   blocking: number;
 }) {
   const { isMobile, setOpenMobile } = useSidebarMobile();
+  const [collapsed, setCollapsed] = useLocalStorage(
+    "sidebar-projects-collapsed",
+    false,
+    Schema.Boolean,
+  );
   const count = useOpenQuestionCount() + blocking;
   return (
     <>
@@ -89,29 +96,41 @@ export function SidebarProjects({
         {count > 0 && <Badge variant="warning">{count}</Badge>}
       </SidebarMenuButton>
       <div className="my-2 border-t border-sidebar-border" />
-      <h2 className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">
-        <T>Projects</T>
-      </h2>
-      {groups.map((group) => (
-        <SidebarMenuButton
-          key={group.projectKey}
-          onClick={() => start(group)}
-          onKeyDown={openContextMenuFromKeyboard}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            onContextMenu(
-              group,
-              { x: event.clientX, y: event.clientY },
-              contextMenuSourceOf(event),
-            );
-          }}
+      <h2>
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed(!collapsed)}
+          className="flex w-full items-center gap-1 rounded-(--control-radius) px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <FolderIcon />
-          <span className="min-w-0 flex-1 truncate" dir="auto">
-            {group.displayName}
-          </span>
-        </SidebarMenuButton>
-      ))}
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3.5", collapsed ? "rtl:rotate-180" : "rotate-90")}
+          />
+          <T>Projects</T>
+        </button>
+      </h2>
+      {!collapsed &&
+        groups.map((group) => (
+          <SidebarMenuButton
+            key={group.projectKey}
+            onClick={() => start(group)}
+            onKeyDown={openContextMenuFromKeyboard}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onContextMenu(
+                group,
+                { x: event.clientX, y: event.clientY },
+                contextMenuSourceOf(event),
+              );
+            }}
+          >
+            <FolderIcon />
+            <span className="min-w-0 flex-1 truncate" dir="auto">
+              {group.displayName}
+            </span>
+          </SidebarMenuButton>
+        ))}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import type { EnvironmentId, OrchestrationProjectShell } from "@t3tools/contracts";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell as Shell } from "@t3tools/client-runtime/state/models";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
@@ -122,4 +123,34 @@ export function groupProjects<Row extends ProjectRow>(rows: readonly Row[]) {
     { kind: "active", rows: active },
     { kind: "idle", rows: idle },
   ].filter((group) => group.rows.length > 0);
+}
+
+export function groupStaffs(
+  environmentId: EnvironmentId,
+  projects: readonly OrchestrationProjectShell[],
+  chats: ReadonlyMap<string, Shell>,
+  statuses: ReadonlyMap<string, ProjectStatus>,
+) {
+  const byProject = new Map<string, Shell>();
+  for (const chat of chats.values()) {
+    if (chat.environmentId === environmentId) byProject.set(chat.projectId, chat);
+  }
+  const archived: OrchestrationProjectShell[] = [];
+  const rows = [];
+  for (const project of projects) {
+    const chat = byProject.get(project.id);
+    if (project.archivedAt || chat?.settledAt) {
+      archived.push(project);
+      continue;
+    }
+    const status = chat ? statuses.get(key(chat)) : undefined;
+    rows.push({
+      project,
+      chat,
+      status,
+      title: project.title,
+      activity: status?.activity ?? Date.parse(chat?.updatedAt ?? project.updatedAt),
+    });
+  }
+  return { groups: groupProjects(rows), archived };
 }
