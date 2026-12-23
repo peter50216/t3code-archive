@@ -18,6 +18,7 @@ import {
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectRoleModels,
+  ProjectMemory,
   projectRoleModelsPatch,
   ProjectId,
   OrchestratorMcpClientRequestId,
@@ -80,6 +81,7 @@ const projectWithRoles = {
   ...shared,
   success: Schema.Struct({
     ...Project.fields,
+    projectMemory: ProjectMemory,
     projectRoleModels: ProjectRoleModels,
     effectiveProjectRoleModels: ProjectRoleModels,
   }),
@@ -87,7 +89,7 @@ const projectWithRoles = {
 };
 const ProjectReadTool = Tool.make("t3_project_read", {
   ...projectWithRoles,
-  description: "Read one project: workspace and saved scripts.",
+  description: "Read the workspace, scripts, role models, decisions and links for one project.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -129,7 +131,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...projectWithRoles,
   description:
-    "Update one project's settings. Omitted fields and roles stay unchanged. Give each role an ordered model list. Set a role or projectRoleModels to null to restore inheritance.",
+    "Update one project's settings. Omitted fields and roles stay unchanged. Give each role an ordered model list. Set a role or projectRoleModels to null to restore inheritance. Use projectMemory to add, replace or remove one item. Read its id with t3_project_read.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,

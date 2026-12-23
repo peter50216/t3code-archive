@@ -1342,7 +1342,11 @@ export const buildMessages = (sample: Sample) => {
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const scheduled = testCase.setup.precedingScheduledResponse;
   const projectContext = testCase.setup.projectChat
-    ? projectChatNote({}, { exchanges: [], tasks: [], references: [] }, DateTime.makeUnsafe(0))
+    ? projectChatNote(
+        {},
+        { checks: 0, exchanges: [], tasks: [], references: [] },
+        DateTime.makeUnsafe(0),
+      )
     : undefined;
   const prompt = withInlineContext(
     projectContext ??

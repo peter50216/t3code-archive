@@ -14205,7 +14205,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND t.thread_id != ${thread.id} AND ${activeListedShellSql}
         LIMIT 4
       `;
-        return { exchanges, tasks, references };
+        // Only webhooks can be blocked by policy. The database stores no policy flag.
+        const [recurring] = yield* sql<{ count: number }>`
+          SELECT COUNT(*) AS count FROM scheduled_tasks
+          WHERE project_id = ${thread.projectId} AND enabled = 1
+            AND json_extract(schedule_json, '$.type') IN ('interval', 'fixed_time')
+        `;
+        return { exchanges, tasks, references, checks: recurring?.count ?? 0 };
       },
       (effect, thread) =>
         effect.pipe(

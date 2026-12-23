@@ -2128,6 +2128,13 @@ export const layer: Layer.Layer<
                   : DateTime.formatIso(previous.requestedAt),
               ),
               yield* DateTime.now,
+              yield* serverSettings.getSettings.pipe(
+                Effect.map(
+                  (settings) =>
+                    settings.projectSettingsOverrides[projection.thread.projectId]?.projectMemory,
+                ),
+                Effect.orElseSucceed(() => undefined),
+              ),
             )
           : "";
       const turnContext = [

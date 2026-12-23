@@ -39,7 +39,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { projectChatHandoff } from "./projectChat.ts";
+import { projectChatHandoff, projectChatNote } from "./projectChat.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -497,6 +497,34 @@ const failureMessage = (exit: Exit.Exit<unknown, unknown>) => {
   assert.isTrue(Exit.isFailure(exit));
   return Exit.isFailure(exit) ? String(exit.cause) : "";
 };
+
+it.effect("bounds the project memory index after JSON escaping and omits empty memory", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const data = { tasks: [], references: [], exchanges: [], checks: 0 };
+    assert.notInclude(projectChatNote({}, data, now), "projectMemory");
+    const note = projectChatNote({}, { ...data, checks: 4 }, now, {
+      decisions: Array.from({ length: 5 }, (_, i) => ({
+        id: String(i),
+        createdAt: DateTime.formatIso(now),
+        decision: "決策".repeat(100),
+        rationale: "private",
+      })),
+      links: Array.from({ length: 8 }, (_, i) => ({
+        id: String(i),
+        label: '"'.repeat(100),
+        url: "https://example.org",
+      })),
+    });
+    const line = note.split("\n").find((item) => item.startsWith('{"projectMemory":'))!;
+    assert.isAtMost(Buffer.byteLength(line), 512);
+    assert.isAtMost(Buffer.byteLength(note), 8192);
+    assert.notInclude(note, "private");
+    assert.notInclude(note, "example.org");
+    assert.include(line, '"checks":4,"decisions":5');
+    assert.include(note, "list_scheduled_tasks");
+  }),
+);
 
 it.effect("records a t3_question question on its own node under the active run", () =>
   Effect.gen(function* () {
@@ -1441,6 +1469,8 @@ it.effect.each([false, true])(
         assert.isTrue(Exit.isFailure(duplicate));
         const parentRun = yield* startNextTurn(parentThreadId, "first", "Find a venue");
         assert.include(recorder.inputs[0]!.message.text, "Publish the guide");
+        assert.include(recorder.inputs[0]!.message.text, '"links":["Venue guide"]');
+        assert.notInclude(recorder.inputs[0]!.message.text, "example.org/venue");
         const delegate = (name: string, immediate: boolean) =>
           Effect.gen(function* () {
             const running = yield* nextEvent(turnRunning);
@@ -1467,6 +1497,7 @@ it.effect.each([false, true])(
         yield* delegate("availability", wakeImmediately);
         assert.include(recorder.inputs[1]!.message.text, "Check venues");
         assert.notInclude(recorder.inputs[1]!.message.text, "Publish the guide");
+        assert.notInclude(recorder.inputs[1]!.message.text, "Venue guide");
         const child = yield* orchestrator.getThreadProjection(recorder.inputs[1]!.threadId);
         assert.isUndefined(child.thread.projectChat);
         const childRun = child.runs[0]!;
@@ -1629,7 +1660,29 @@ it.effect.each([false, true])(
         });
         yield* createThread(ThreadId.make("thread:replacement"), null, true);
         assert.isNull((yield* orchestrator.getThreadProjection(parentThreadId)).thread.projectChat);
-      }).pipe(Effect.provide(recordingLayer("project-chat", cwd, recorder)));
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "project-chat" },
+            ProviderAdapterRegistry.layerSingle(makeAdapter(true, cwd, recorder)),
+            {
+              runEffectWorker: false,
+              settings: {
+                projectSettingsOverrides: {
+                  [ProjectId.make("project:t3-question")]: {
+                    projectMemory: {
+                      decisions: [],
+                      links: [
+                        { id: "guide", label: "Venue guide", url: "https://example.org/venue" },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          ),
+        ),
+      );
     }),
 );
 

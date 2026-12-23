@@ -7,6 +7,8 @@ import {
   EnvironmentId,
   EventId,
   ProjectId,
+  ProjectMemory,
+  type ProjectMemoryMutation,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
@@ -43,6 +45,9 @@ import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testk
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
+const readProjectMemory = Schema.decodeUnknownEffect(
+  Schema.Struct({ projectMemory: ProjectMemory }),
+);
 const isProjectUpdate = Schema.is(ProjectToolkit.tools.t3_project_update.parametersSchema);
 const environmentId = EnvironmentId.make("environment");
 
@@ -1071,6 +1076,51 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
         code: "invalid_request",
         message: expect.stringMatching(/scratch|no project/i),
       });
+    }),
+  ),
+);
+
+it.effect("project memory edits preserve role overrides and other records", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+      });
+      const edit = (projectMemory: ProjectMemoryMutation) =>
+        call("t3_project_update", { projectId, projectMemory }).pipe(
+          Effect.flatMap((reply) => readProjectMemory(reply.at(-1)?.result)),
+          Effect.map((reply) => reply.projectMemory),
+        );
+      const added = yield* edit({
+        type: "addDecision",
+        decision: "Use SQLite",
+        rationale: "Offline",
+      });
+      const decision = added.decisions[0]!;
+      const roles = { primary: [{ instanceId: ProviderInstanceId.make("codex"), model: "test" }] };
+      const changed = yield* call("t3_project_update", { projectId, projectRoleModels: roles });
+      expect(changed.at(-1)?.result).toMatchObject({ projectMemory: added });
+      const url = "https://example.org";
+      const { links } = yield* edit({ type: "addLink", label: "Guide", url });
+      const id = links[0]!.id;
+      yield* edit({ type: "updateLink", id, label: "Docs", url });
+      yield* edit({ type: "updateDecision", id: decision.id, decision: "Keep SQLite" });
+      expect((yield* call("t3_project_read", { projectId })).at(-1)?.result).toMatchObject({
+        projectRoleModels: roles,
+        projectMemory: {
+          decisions: [{ id: decision.id, createdAt: decision.createdAt, decision: "Keep SQLite" }],
+          links: [{ id, label: "Docs", url }],
+        },
+      });
+      expect((yield* edit({ type: "removeDecision", id: decision.id })).links).toHaveLength(1);
+      expect(yield* edit({ type: "removeLink", id })).toEqual({ decisions: [], links: [] });
+      expect(
+        isProjectUpdate({
+          projectId,
+          projectMemory: { type: "addLink", label: "Invalid", url: "file:///tmp" },
+        }),
+      ).toBe(false);
     }),
   ),
 );

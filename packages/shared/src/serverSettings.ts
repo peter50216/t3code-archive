@@ -275,7 +275,7 @@ function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: bo
   );
 }
 
-// Older clients omit providerInstances during whole-entry replacement; preserve it to avoid wiping overrides.
+// Older clients omit these fields when they replace a project entry.
 function mergeProjectSettingsOverridesPatch(
   current: Readonly<Record<string, ProjectSettingsOverrides>>,
   patch: Readonly<Record<string, ProjectSettingsOverrides | null>>,
@@ -286,15 +286,24 @@ function mergeProjectSettingsOverridesPatch(
       next.delete(projectId);
       continue;
     }
-    const storedProviderInstances = current[projectId]?.providerInstances;
-    next.set(projectId, {
+    const stored = current[projectId];
+    const merged = {
+      ...(stored?.projectMemory && { projectMemory: stored.projectMemory }),
+      ...(stored?.projectRoleModels && { projectRoleModels: stored.projectRoleModels }),
+      ...(stored?.providerInstances && { providerInstances: stored.providerInstances }),
       // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
       ...pickOverrideKeys(current[projectId], false),
       ...pickOverrideKeys(entry, true),
-      ...(Object.hasOwn(entry, "providerInstances") || storedProviderInstances === undefined
-        ? {}
-        : { providerInstances: storedProviderInstances }),
-    });
+    };
+    if (
+      merged.projectMemory &&
+      !merged.projectMemory.links.length &&
+      !merged.projectMemory.decisions.length
+    )
+      delete merged.projectMemory;
+    if (merged.projectRoleModels && Object.keys(merged.projectRoleModels).length === 0)
+      delete merged.projectRoleModels;
+    next.set(projectId, merged);
   }
   return Object.fromEntries(next);
 }

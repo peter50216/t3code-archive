@@ -1,3 +1,4 @@
+import { ProjectMemoryMutation } from "./projectMemory.ts";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
@@ -230,6 +231,7 @@ export function projectRoleModelsPatch<S extends Schema.Top>(selection: S) {
 }
 
 export const ProjectUpdatePayload = Schema.Struct({
+  projectMemory: Schema.optional(ProjectMemoryMutation),
   projectRoleModels: projectRoleModelsPatch(ModelSelection),
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),

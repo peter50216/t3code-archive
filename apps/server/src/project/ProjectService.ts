@@ -1,4 +1,5 @@
-import { ProjectModelRole } from "@t3tools/contracts";
+import { applyProjectMemoryMutation } from "@t3tools/shared/projectSettings";
+import { ProjectMemory, ProjectModelRole } from "@t3tools/contracts";
 import {
   CommandId,
   isListedThreadLineage,
@@ -56,6 +57,8 @@ import {
   sameProjectFolders,
 } from "../workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+
+const isProjectMemory = Schema.is(ProjectMemory);
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly commandId: CommandId;
@@ -601,6 +604,8 @@ export const make = Effect.gen(function* () {
     projectId: ProjectId,
     input: Pick<
       ProjectUpdateInput,
+      | "commandId"
+      | "projectMemory"
       | "projectRoleModels"
       | "scripts"
       | "defaultModelSelection"
@@ -608,13 +613,14 @@ export const make = Effect.gen(function* () {
       | "autoPull"
     >,
   ) =>
+    input.projectMemory === undefined &&
     input.projectRoleModels === undefined &&
     input.scripts === undefined &&
     input.defaultModelSelection === undefined &&
     input.defaultThreadEnvMode === undefined &&
     input.autoPull === undefined
       ? Effect.void
-      : (() => {
+      : Effect.gen(function* () {
           const patch = {
             ...(input.scripts === undefined ? {} : { defaultProjectScripts: input.scripts }),
             ...(input.defaultModelSelection == null
@@ -625,11 +631,23 @@ export const make = Effect.gen(function* () {
               : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
             ...(input.autoPull === undefined ? {} : { defaultAutoPull: input.autoPull }),
           };
-          return serverSettings
+          const createdAt = DateTime.formatIso(yield* DateTime.now);
+          return yield* serverSettings
             .updateProjectSettingsOverrides(
               projectId,
               (current) => {
                 const entry = { ...current, ...patch };
+                if (input.projectMemory) {
+                  const memory = applyProjectMemoryMutation(
+                    current?.projectMemory,
+                    input.projectMemory,
+                    input.commandId,
+                    createdAt,
+                  );
+                  if (!memory || !isProjectMemory(memory)) return;
+                  if (memory.links.length || memory.decisions.length) entry.projectMemory = memory;
+                  else delete entry.projectMemory;
+                }
                 if (input.projectRoleModels !== undefined) {
                   const roles = { ...current?.projectRoleModels };
                   for (const role of ProjectModelRole.literals) {
@@ -659,7 +677,7 @@ export const make = Effect.gen(function* () {
                   }),
               ),
             );
-        })();
+        });
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
@@ -690,6 +708,7 @@ export const make = Effect.gen(function* () {
         },
         undefined,
         saveProjectSettings(input.projectId, {
+          commandId: input.commandId,
           scripts: input.scripts,
           defaultModelSelection: input.defaultModelSelection,
         }),

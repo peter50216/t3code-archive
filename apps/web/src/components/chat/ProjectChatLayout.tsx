@@ -1,3 +1,4 @@
+import { ProjectMemorySections } from "./ProjectMemorySections";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -500,6 +501,7 @@ function ProjectChat({
             </>
           )}
         </section>
+        {open && <ProjectMemorySections project={project} canOperate={canOperate} />}
         {(recent.length > 0 || pins.length > 0) && (
           <section className="space-y-2">
             <h3 className="text-xs font-medium text-muted-foreground">

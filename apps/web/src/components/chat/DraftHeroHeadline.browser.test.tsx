@@ -13,6 +13,7 @@ import {
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -218,7 +219,40 @@ it("opens the project chat without a turn and pins an existing conversation with
   }));
   using _environment = installFakeEnvironment([...other, source, chat, ...workers], {
     acceptCommands: true,
+    settings: {
+      projectSettingsOverrides: {
+        [PROJECT_ID]: {
+          projectMemory: {
+            decisions: [
+              { id: "venue", decision: "Use room B", createdAt: "2026-01-01T00:00:00.000Z" },
+            ],
+            links: [],
+          },
+        },
+      },
+    },
   });
+  const task = {
+    id: "audit",
+    title: "Audit",
+    projectId: PROJECT_ID,
+    enabled: true,
+    schedule: { type: "interval", everyMs: 60000 },
+    lastRunStatus: "failed",
+    nextRunAt: null,
+  };
+  using _checks = answerRpc(WS_METHODS.scheduledTasksSubscribe, () =>
+    Stream.make({
+      tasks: [
+        task,
+        { ...task, enabled: false },
+        { ...task, projectId: "other" },
+        { ...task, blockedByPolicy: "blocked" },
+      ],
+    }).pipe(Stream.concat(Stream.never)),
+  );
+  const mutate = vi.fn(() => Effect.void);
+  using _mutations = answerRpc(WS_METHODS.projectsMutate, mutate);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -241,6 +275,49 @@ it("opens the project chat without a turn and pins an existing conversation with
   await expect.element(page.getByRole("button", { name: /Dates.*Saturday is best/ })).toBeVisible();
   const panel = page.getByRole("complementary", { name: "Project chat" });
   const toggle = (name: string) => panel.getByRole("button", { name, exact: true });
+  for (const name of [/Scheduled Checks.*1 failed/, /Decisions.*1/, /Links.*0/]) {
+    await expect
+      .element(panel.getByRole("button", { name }))
+      .toHaveAttribute("aria-expanded", "false");
+  }
+  await panel.getByRole("button", { name: /Decisions/ }).click();
+  await expect.element(panel.getByText("Use room B")).toBeVisible();
+  await toggle("Edit").click();
+  await expect.element(panel.getByRole("textbox", { name: "Decision" })).toHaveValue("Use room B");
+  await toggle("Cancel").click();
+  await toggle("Add decision").click();
+  await panel.getByRole("textbox", { name: "Decision" }).fill("Invite speakers");
+  await toggle("Save").click();
+  await vi.waitFor(() =>
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        projectMemory: { type: "addDecision", decision: "Invite speakers" },
+      }),
+    ),
+  );
+  await toggle("Delete").click();
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        projectMemory: { type: "removeDecision", id: "venue" },
+      }),
+    ),
+  );
+  await panel.getByRole("button", { name: /Links/ }).click();
+  await toggle("Add link").click();
+  await panel.getByRole("textbox", { name: "Label" }).fill("Venue");
+  await panel.getByRole("textbox", { name: "URL" }).fill("https://example.org");
+  await toggle("Save").click();
+  await vi.waitFor(() =>
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectMemory: { type: "addLink", label: "Venue", url: "https://example.org" },
+      }),
+    ),
+  );
   await toggle("Close").click();
   const progressButton = page.getByRole("button", { name: /^Progress/ });
   await expect

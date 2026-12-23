@@ -38,6 +38,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         ...(mutation.defaultModelSelection === undefined
           ? {}
           : { defaultModelSelection: mutation.defaultModelSelection }),
+        ...(mutation.projectMemory === undefined ? {} : { projectMemory: mutation.projectMemory }),
         ...(mutation.projectRoleModels === undefined
           ? {}
           : { projectRoleModels: mutation.projectRoleModels }),

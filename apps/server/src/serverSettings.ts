@@ -386,15 +386,26 @@ function ensureProviderInstanceMutationAllowed(
 function applyProjectSettingsOverridesUpdate(
   settings: ServerSettings,
   projectId: ProjectId,
-  update: (current: ProjectSettingsOverrides | undefined) => ProjectSettingsOverrides,
-): ServerSettings {
-  return {
+  update: (current: ProjectSettingsOverrides | undefined) => ProjectSettingsOverrides | undefined,
+  settingsPath: string,
+) {
+  const entry = update(settings.projectSettingsOverrides[projectId]);
+  if (entry === undefined) {
+    return Effect.fail(
+      new ServerSettingsError({
+        settingsPath,
+        operation: "normalize",
+        cause: "Invalid project override update.",
+      }),
+    );
+  }
+  return Effect.succeed({
     ...settings,
     projectSettingsOverrides: {
       ...settings.projectSettingsOverrides,
-      [projectId]: update(settings.projectSettingsOverrides[projectId]),
+      [projectId]: entry,
     },
-  };
+  });
 }
 
 export class ServerSettingsService extends Context.Service<
@@ -426,10 +437,12 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
-    /** Updates one project's overrides on the latest settings so no other change is lost. */
+    /** The updater sees the latest overrides. Return undefined to reject the write. */
     readonly updateProjectSettingsOverrides: (
       projectId: ProjectId,
-      update: (current: ProjectSettingsOverrides | undefined) => ProjectSettingsOverrides,
+      update: (
+        current: ProjectSettingsOverrides | undefined,
+      ) => ProjectSettingsOverrides | undefined,
       patch?: ProjectSettingsOverrides,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
@@ -511,7 +524,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       ),
     updateProjectSettingsOverrides: (projectId, update) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(applyProjectSettingsOverridesUpdate(currentSettings, projectId, update)),
+        applyProjectSettingsOverridesUpdate(currentSettings, projectId, update, "test settings"),
       ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
@@ -1849,8 +1862,7 @@ const make = Effect.gen(function* () {
     updateProjectSettingsOverrides: (projectId, update, patch) =>
       updateAndPersistSettings(
         patch === undefined ? {} : { projectSettingsOverrides: { [projectId]: patch } },
-        (current) =>
-          Effect.succeed(applyProjectSettingsOverridesUpdate(current, projectId, update)),
+        (current) => applyProjectSettingsOverridesUpdate(current, projectId, update, settingsPath),
       ),
     withSettingsSnapshot,
     get streamChanges() {
