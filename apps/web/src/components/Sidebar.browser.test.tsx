@@ -133,7 +133,7 @@ it("defaults Staff scope to no projects and saves either all or individual proje
   const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   vi.mocked(useOrchestrationCommand).mockReturnValue(command);
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
-  vi.mocked(useProjects).mockReturnValue([project("Docs")]);
+  vi.mocked(useProjects).mockReturnValue([project("Docs"), project("api")]);
   stack.defer(() => {
     vi.mocked(useOrchestrationCommand).mockReset();
     vi.mocked(useEnvironmentScope).mockReset();
@@ -171,11 +171,22 @@ it("defaults Staff scope to no projects and saves either all or individual proje
   await screen.getByRole("button", { name: "Edit scope" }).click();
   await expect.element(all).toBeChecked();
   await all.click();
+  const checkboxes = page.getByRole("dialog").getByRole("checkbox");
+  await expect.element(checkboxes.nth(0)).toHaveAccessibleName("All projects");
+  await expect.element(checkboxes.nth(1)).toHaveAccessibleName("api");
   await docs.click();
+  const search = page.getByRole("searchbox", { name: "Search projects" });
+  await search.fill("PI");
+  await expect.element(docs).not.toBeInTheDocument();
+  await page.getByRole("checkbox", { name: "api" }).click();
+  await search.fill("missing");
+  await expect.element(page.getByText("No matching projects.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect.element(docs).toBeChecked();
   await page.getByRole("button", { name: "Save" }).click();
   expect(command).toHaveBeenCalledWith({
     environmentId: ref.environmentId,
-    input: { projectId: ref.projectId, allProjects: false, scopedProjectIds: ["Docs"] },
+    input: { projectId: ref.projectId, allProjects: false, scopedProjectIds: ["Docs", "api"] },
   });
 });
 

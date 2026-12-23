@@ -9,6 +9,7 @@ import {
 
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
+import { XIcon } from "lucide-react";
 import { useState } from "react";
 import { useProject, useProjects } from "~/state/entities";
 import { environmentProjects, projectEnvironment } from "~/state/projects";
@@ -27,6 +28,9 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/input-group";
+
+const projectTitleCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 export function useNewStaff(navigate: (ref: ScopedThreadRef) => void) {
   const gt = useGT();
@@ -102,12 +106,21 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
   );
   const [selected, setSelected] = useState(scope.scopedProjectIds);
   const [allProjects, setAllProjects] = useState(scope.allProjects);
+  const [query, setQuery] = useState("");
   const [title, setTitle] = useState(project?.title ?? "");
   const [busy, setBusy] = useState(false);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const projects = useProjects().filter((p) => p.environmentId === environmentId);
   const choices = projects.filter((p) => !p.isScratch && !p.archivedAt);
   const available = new Set(choices.map((p) => p.id));
+  const unavailable = selected
+    .filter((id) => !available.has(id))
+    .map((id) => ({ id, title: projects.find((p) => p.id === id)?.title ?? id }));
+  const sorted = [...choices, ...unavailable].sort(
+    (a, b) => projectTitleCollator.compare(a.title, b.title) || a.id.localeCompare(b.id),
+  );
+  const search = query.trim().toLowerCase();
+  const visible = search ? sorted.filter((p) => p.title.toLowerCase().includes(search)) : sorted;
   const threadId = useAtomValue(environmentProjects.staffThreadIdAtom(action));
   const rename = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const update = useOrchestrationCommand(projectEnvironment.update);
@@ -161,7 +174,7 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
             {action.kind !== "rename" && (
               <fieldset>
                 <legend className="font-medium">{gt`Project scope`}</legend>
-                <label className="flex items-center gap-2 border-b py-2">
+                <label className="flex items-center gap-2 py-2 pointer-coarse:min-h-11">
                   <Checkbox
                     checked={allProjects}
                     onCheckedChange={(checked) => {
@@ -171,12 +184,47 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
                   />
                   {gt`All projects`}
                 </label>
-                {!allProjects && !selected.length && (
-                  <p className="mt-2 text-xs text-muted-foreground">{gt`No projects`}</p>
+                <InputGroup>
+                  <InputGroupInput
+                    type="search"
+                    aria-label={gt`Search projects`}
+                    placeholder={gt`Search projects`}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.preventDefault();
+                    }}
+                  />
+                  {query && (
+                    <InputGroupAddon align="inline-end">
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost-muted"
+                        aria-label={gt`Clear search`}
+                        onClick={() => setQuery("")}
+                      >
+                        <XIcon />
+                      </Button>
+                    </InputGroupAddon>
+                  )}
+                </InputGroup>
+                {search && !visible.length ? (
+                  <p role="status" className="py-4 text-center text-sm text-muted-foreground">
+                    {gt`No matching projects.`}
+                  </p>
+                ) : (
+                  !allProjects &&
+                  !selected.length && (
+                    <p className="mt-2 text-xs text-muted-foreground">{gt`No projects`}</p>
+                  )
                 )}
-                <div className="max-h-60 overflow-y-auto">
-                  {choices.map((p) => (
-                    <label key={p.id} className="flex items-center gap-2 py-1.5">
+                <div className="mt-1 max-h-60 overflow-y-auto">
+                  {visible.map((p) => (
+                    <label
+                      key={p.id}
+                      className="flex items-center gap-2 py-1.5 pointer-coarse:min-h-11"
+                    >
                       <Checkbox
                         disabled={allProjects}
                         checked={selected.includes(p.id)}
@@ -186,29 +234,16 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
                           )
                         }
                       />
-                      <span className="truncate" dir="auto">
+                      <span
+                        className={
+                          available.has(p.id) ? "truncate" : "truncate text-muted-foreground"
+                        }
+                        dir="auto"
+                      >
                         {p.title}
                       </span>
                     </label>
                   ))}
-                  {selected
-                    .filter((id) => !available.has(id))
-                    .map((id) => (
-                      <label
-                        key={id}
-                        className="flex items-center gap-2 py-1.5 text-muted-foreground"
-                      >
-                        <Checkbox
-                          checked
-                          onCheckedChange={() =>
-                            setSelected(selected.filter((item) => item !== id))
-                          }
-                        />
-                        <span className="truncate">
-                          {projects.find((p) => p.id === id)?.title ?? id}
-                        </span>
-                      </label>
-                    ))}
                 </div>
               </fieldset>
             )}
