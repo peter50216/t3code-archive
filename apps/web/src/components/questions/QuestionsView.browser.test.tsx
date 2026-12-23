@@ -326,6 +326,22 @@ describe("QuestionsView", () => {
     expect(state.commands[0]?.[2]).toMatchObject({ answers: { q1: "Postgres" } });
   });
 
+  it("counts down and submits a pick with details open", async () => {
+    reset();
+    await using screen = await render(dockFor("expanded"));
+    using _timers = fakeTimers();
+    await screen.getByRole("button", { name: "Details" }).click();
+    const chip = screen.getByRole("button", { name: /SQLite/ });
+    await startTimedPick(chip);
+    await expect.element(chip).toHaveAccessibleName(/Undo.*3s/);
+    await advance(3000);
+    expect(state.commands).toHaveLength(1);
+    expect(state.commands[0]?.[2]).toMatchObject({
+      requestId: "expanded",
+      answers: { q1: "SQLite" },
+    });
+  });
+
   it("keeps the pick manual after note focus, details, multi-select or Off", async () => {
     reset();
     await using screen = await render(dockFor("focus"));
@@ -335,9 +351,15 @@ describe("QuestionsView", () => {
     await screen.getByRole("textbox").click();
     await expect.element(chip).toHaveAttribute("aria-pressed", "true");
     await screen.rerender(dockFor("details"));
-    await chip.click();
-    await screen.getByRole("button", { name: "Details" }).click();
-    await expect.element(chip).toHaveAttribute("aria-pressed", "true");
+    for (const name of ["Details", "Hide details"]) {
+      await startTimedPick(chip);
+      await expect.element(chip).toHaveAccessibleName(/Undo.*3s/);
+      await screen.getByRole("button", { name, exact: true }).click();
+      await advance(3000);
+      expect(state.commands).toEqual([]);
+      await expect.element(chip).toHaveAttribute("aria-pressed", "true");
+      await chip.click();
+    }
     await screen.rerender(dockFor("many", true));
     await chip.click();
     await screen.rerender(dockFor("off"));
