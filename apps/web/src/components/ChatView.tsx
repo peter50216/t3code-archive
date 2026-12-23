@@ -966,6 +966,7 @@ export default function ChatView(props: ChatViewProps) {
   const isMobileViewport = useMediaQuery("max-sm");
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
+  const [progressTarget, setProgressTarget] = useState<HTMLSpanElement | null>(null);
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const threadPanelPopoverAnchorRef = useRef<HTMLElement | null>(null);
   const [terminalUiLaunchContext, setTerminalUiLaunchContext] =
@@ -4161,7 +4162,10 @@ export default function ChatView(props: ChatViewProps) {
       }}
     />
   ) : null;
+  const topicStaff =
+    isStaff && activeThread.projectId !== CHIEF_PROJECT_ID && !!activeThreadShell?.projectChat;
   const panelToggleControlProps = {
+    progressRef: topicStaff ? setProgressTarget : undefined,
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
@@ -4275,6 +4279,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? (activeProject?.title ?? activeThread.title)
                     : activeThread.title
               }
+              progressTarget={topicStaff ? progressTarget : null}
               isStaff={isStaff}
               isProjectChat={!!activeThreadShell?.projectChat}
               onOpenProjectChatSettings={
@@ -4300,6 +4305,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
 
         <ProjectChatLayout
+          progressTarget={topicStaff ? progressTarget : undefined}
           editing={settingsThreadKey === routeThreadKey}
           setEditing={setProjectChatSettingsOpen}
           thread={embedded ? null : activeThreadShell}

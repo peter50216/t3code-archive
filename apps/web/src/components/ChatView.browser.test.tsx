@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   MessageId,
+  NodeId,
+  ProviderDriverKind,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
   ProjectId,
@@ -62,6 +64,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -1235,7 +1238,37 @@ it("pastes oversized local files as path chips in full access and keeps the limi
 
 it("toggles the workspace controls in a Topic Staff chat", async () => {
   const projectId = ProjectId.make(STAFF_PROJECT_ID_PREFIX + "release");
-  const thread = { ...threadWithHistory("staff-panel", 1), projectId, projectChat: {} };
+  const base = threadWithHistory("staff-panel", 1);
+  const run = base.runs[0]!;
+  const thread = {
+    ...base,
+    projectId,
+    projectChat: {},
+    subagents: [
+      {
+        id: NodeId.make("release-work"),
+        threadId: base.id,
+        runId: run.id,
+        parentNodeId: NodeId.make("main"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: run.providerInstanceId,
+        providerThreadId: null,
+        childThreadId: ThreadId.make("release-notes"),
+        nativeTaskRef: null,
+        prompt: "Check release notes",
+        title: "Release notes",
+        model: run.modelSelection.model,
+        status: "running",
+        projectWork: true,
+        result: null,
+        startedAt: run.requestedAt,
+        completedAt: null,
+        updatedAt: run.requestedAt,
+      },
+    ],
+  } satisfies FakeThread;
   using _environment = installFakeEnvironment([thread], {
     extraProjects: [{ id: projectId, title: "Release" }],
   });
@@ -1258,6 +1291,20 @@ it("toggles the workspace controls in a Topic Staff chat", async () => {
   const details = page.getByRole("button", { name: "Toggle thread details panel" });
   const terminal = page.getByRole("button", { name: "Toggle terminal drawer" });
   const panel = page.getByRole("button", { name: "Toggle right panel" });
+  const progress = page.getByRole("button", { name: /^Progress/ });
+  await expect.element(progress).toHaveAccessibleName("Progress, In progress 1");
+  const controls = details.element().closest("[data-panel-layout-controls]");
+  expect(Array.from(controls!.querySelectorAll("button"))).toEqual([
+    progress.element(),
+    details.element(),
+    terminal.element(),
+    panel.element(),
+  ]);
+  await expect.element(progress).toHaveAttribute("aria-pressed", "true");
+  await progress.click();
+  await expect.element(progress).toHaveAttribute("aria-pressed", "false");
+  await expect.element(progress.getByText("1")).toBeVisible();
+  await progress.click();
   await details.click();
   await vi.waitFor(() =>
     expect(document.querySelector("[data-thread-details-card]")).toBeVisible(),
@@ -1285,6 +1332,11 @@ it("toggles the workspace controls in a Topic Staff chat", async () => {
   await panel.click();
   await expect.element(panel).toHaveAttribute("aria-pressed", "false");
   await expect.element(page.getByRole("button", { name: "Coordinator settings" })).toBeVisible();
+  await page.viewport(390, 844);
+  await expect.element(progress).toHaveAttribute("aria-pressed", "false");
+  await expect.element(progress.getByText("1")).toBeVisible();
+  await progress.click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
 });
 
 it("opening the right panel keeps the chat on screen", async () => {
