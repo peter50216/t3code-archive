@@ -260,6 +260,10 @@ const projectWithRoles = Effect.fn("mcp.projectWithRoles")(function* (project: P
   );
   return {
     ...savedProjectSettings(settings)(project),
+    projectMemory: settings.projectSettingsOverrides[project.id]?.projectMemory ?? {
+      decisions: [],
+      links: [],
+    },
     projectRoleModels: settings.projectSettingsOverrides[project.id]?.projectRoleModels ?? {},
     effectiveProjectRoleModels,
   };

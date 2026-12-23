@@ -1573,6 +1573,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("persists project memory and role models across separate settings writes", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const id = ProjectId.make("app");
+      const projectMemory = {
+        decisions: [],
+        links: [{ id: "docs", label: "Docs", url: "https://example.org" }],
+      };
+      const projectRoleModels = {
+        primary: [createModelSelection(ProviderInstanceId.make("codex"), "test")],
+      };
+      yield* service.updateSettings({ projectSettingsOverrides: { [id]: { projectMemory } } });
+      yield* service.updateSettings({ projectSettingsOverrides: { [id]: { projectRoleModels } } });
+      yield* service.updateSettings({ projectSettingsOverrides: { [id]: { projectMemory } } });
+      const persisted = yield* decodeServerSettingsJson(
+        yield* fs.readFileString(config.settingsPath),
+      );
+      assert.deepEqual(persisted.projectSettingsOverrides[id], {
+        projectMemory,
+        projectRoleModels,
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("sets one MCP server in a project's overrides and keeps the rest of the entry", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;

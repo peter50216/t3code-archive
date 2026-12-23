@@ -487,6 +487,10 @@ it.effect.each([
           projectSettingsOverrides: {
             [projectId]: {
               providerInstances: { [instanceId]: { enabled: true } },
+              projectMemory: {
+                decisions: [],
+                links: [{ id: "docs", label: "Docs", url: "https://example.org" }],
+              },
               defaultAutoPull: true,
               ...(worktreeCleanup === undefined ? {} : { worktreeCleanup }),
             },

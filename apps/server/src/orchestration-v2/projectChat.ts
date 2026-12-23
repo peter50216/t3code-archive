@@ -3,6 +3,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   ProjectChatSettings,
+  ProjectMemory,
   ThreadId,
 } from "@t3tools/contracts";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -41,6 +42,7 @@ export function projectChatHandoff(
 }
 
 export interface ProjectChatRecords {
+  readonly checks: number;
   readonly exchanges: ReadonlyArray<{ readonly request: string; readonly answer: string | null }>;
   readonly tasks: ReadonlyArray<{
     readonly child: ThreadId | null;
@@ -70,6 +72,7 @@ export function projectChatNote(
   settings: ProjectChatSettings,
   data: ProjectChatRecords,
   now: DateTime.Utc,
+  memory: ProjectMemory = { decisions: [], links: [] },
 ) {
   const lines = [instructions];
   let remaining = BRIEF_BYTES - Buffer.byteLength(instructions);
@@ -114,6 +117,29 @@ export function projectChatNote(
   for (const task of tasks) {
     if (!append({ ...task, result: compact(task.result ?? null, excerptBytes) ?? undefined }))
       append({ child: task.child, title: task.title, status: task.status, old: task.old });
+  }
+  if (data.checks || memory.decisions.length || memory.links.length) {
+    const hint = "Use t3_project_read for decisions and links or list_scheduled_tasks for checks.";
+    const limit = Math.min(512, remaining - Buffer.byteLength(hint) - 2);
+    const index = {
+      checks: data.checks,
+      decisions: memory.decisions.length,
+      recent: memory.decisions
+        .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .slice(0, 2)
+        .map((item) => item.decision),
+      links: memory.links.slice(0, 5).map((item) => item.label),
+    };
+    const record = { projectMemory: index };
+    // Measure after JSON escaping. Keep each title and label when space permits.
+    for (let size = 80; Buffer.byteLength(JSON.stringify(record)) > limit && size > 0; size -= 8) {
+      index.recent = index.recent.map((title) => compact(title, size)!);
+      index.links = index.links.map((label) => compact(label, size)!);
+    }
+    if (Buffer.byteLength(JSON.stringify(record)) <= limit && append(record)) {
+      lines.push(hint);
+      remaining -= Buffer.byteLength(hint) + 1;
+    }
   }
   for (const exchange of data.exchanges.slice(1)) append({ previous: exchange });
   return lines.join("\n");

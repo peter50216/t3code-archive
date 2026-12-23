@@ -18,6 +18,7 @@ import {
   type OrchestrationV2GetThreadProjectionInput,
   type PlanId,
   type ProjectId,
+  type ProjectMemoryMutation,
   type ProjectIconOverride,
   type ProjectScript,
   type ProjectTrackedFolder,
@@ -73,6 +74,7 @@ export interface CreateProjectInput extends CommandMetadata {
 }
 
 export interface UpdateProjectInput extends CommandMetadata {
+  readonly projectMemory?: ProjectMemoryMutation;
   readonly projectId: ProjectId;
   readonly title?: string;
   readonly workspaceRoot?: string;
@@ -528,6 +530,7 @@ const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
       }
     | {
         readonly type: "project.update";
+        readonly projectMemory?: ProjectMemoryMutation;
         readonly commandId: CommandId;
         readonly projectId: ProjectId;
         readonly title?: string;
@@ -575,6 +578,7 @@ export const updateProject = Effect.fn("EnvironmentCommands.updateProject")(func
 ) {
   return yield* mutateProject({
     type: "project.update",
+    ...(input.projectMemory === undefined ? {} : { projectMemory: input.projectMemory }),
     commandId: yield* allocateCommandId(input),
     projectId: input.projectId,
     ...(input.title === undefined ? {} : { title: input.title }),

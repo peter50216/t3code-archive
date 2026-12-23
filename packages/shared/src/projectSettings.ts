@@ -1,3 +1,4 @@
+import type { ProjectMemory, ProjectMemoryMutation } from "@t3tools/contracts";
 import {
   type DisabledSkills,
   type DisabledSkillsProjectOverride,
@@ -333,4 +334,44 @@ export function resolveWorktreeCleanup(
     worktreeOnDelete,
     worktreeUnchanged,
   };
+}
+
+export function applyProjectMemoryMutation(
+  memory: ProjectMemory = { decisions: [], links: [] },
+  change: ProjectMemoryMutation,
+  newId: string,
+  createdAt: string,
+): ProjectMemory | undefined {
+  const { decisions, links } = memory;
+  switch (change.type) {
+    case "addDecision": {
+      const { type: _, ...fields } = change;
+      return { decisions: [{ id: newId, createdAt, ...fields }, ...decisions], links };
+    }
+    case "addLink": {
+      const { type: _, ...fields } = change;
+      return { decisions, links: [...links, { id: newId, ...fields }] };
+    }
+    case "updateDecision":
+    case "removeDecision": {
+      const index = decisions.findIndex((item) => item.id === change.id);
+      if (index < 0) return;
+      if (change.type === "removeDecision")
+        return { decisions: decisions.filter((_, i) => i !== index), links };
+      const { type: _, ...fields } = change;
+      return {
+        decisions: decisions.with(index, { ...fields, createdAt: decisions[index]!.createdAt }),
+        links,
+      };
+    }
+    case "updateLink":
+    case "removeLink": {
+      const index = links.findIndex((item) => item.id === change.id);
+      if (index < 0) return;
+      if (change.type === "removeLink")
+        return { decisions, links: links.filter((_, i) => i !== index) };
+      const { type: _, ...fields } = change;
+      return { decisions, links: links.with(index, fields) };
+    }
+  }
 }
