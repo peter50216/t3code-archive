@@ -1,3 +1,5 @@
+import { isStaffProjectId } from "@t3tools/contracts";
+import { StaffScope } from "../StaffDialog";
 import { ProjectMemorySections } from "./ProjectMemorySections";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -37,7 +39,7 @@ import { useDestinationThreadShells } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { groupOpenQuestions } from "../questions/questions.logic";
+import { projectChatQuestions } from "../questions/questions.logic";
 import { useOpenQuestionSources } from "../questions/useOpenQuestions";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -133,17 +135,8 @@ function ProjectChat({
   const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
   const [search, setSearch] = useState("");
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
-  const sources = useOpenQuestionSources().filter(
-    (source) => source.environmentId === thread.environmentId,
-  );
-  const groups = groupOpenQuestions(sources).filter(
-    (group) => group.projectId === thread.projectId,
-  );
   // The shared inbox includes only message-mode questions. A live request blocks its worker.
-  const waiting = childShells.filter(
-    (child) => child.projectId === thread.projectId && isBlockingWorker(child),
-  );
-  const questionCount = groups.reduce((n, group) => n + group.questions.length, 0);
+  const waiting = childShells.filter(isBlockingWorker);
   const [focused, setFocused] = useState<ThreadId>();
   const project = scopeProjectRef(thread.environmentId, thread.projectId);
   const open = sheet ? sheetOpen : !collapsed;
@@ -156,6 +149,11 @@ function ProjectChat({
   }
   const pins = (settings.pinnedThreadIds ?? []).filter((id) => !byChild.has(id));
   const shells = new Map(childShells.map((child) => [child.id, child]));
+  const { questionCount, questionThreadIds } = projectChatQuestions(
+    useOpenQuestionSources(),
+    project,
+    (id) => shells.has(id) || byChild.has(id),
+  );
   const work: [ThreadId, OrchestrationV2Subagent][] = [];
   const settled: typeof work = [];
   const finished: ThreadId[] = [];
@@ -292,7 +290,7 @@ function ProjectChat({
   const attention = (id: ThreadId) => {
     const child = waiting.find((entry) => entry.id === id);
     if (child) return subagentRequest(child) === "approval" ? gt`Needs approval` : gt`Needs input`;
-    if (groups.some((group) => group.threadId === id)) return gt`Needs input`;
+    if (questionThreadIds.has(id)) return gt`Needs input`;
   };
   const state = (task: OrchestrationV2Subagent) => {
     switch (task.status) {
@@ -418,6 +416,9 @@ function ProjectChat({
         </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
+        {isStaffProjectId(thread.projectId) && (
+          <StaffScope project={project} canOperate={canOperate} />
+        )}
         {waiting.map((worker) => (
           <WorkerRequest key={worker.id} worker={worker} environmentId={thread.environmentId} />
         ))}

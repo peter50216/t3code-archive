@@ -47,6 +47,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  isStaffProjectId,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
@@ -107,7 +108,8 @@ import {
   type RefObject,
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
-import { useAtomValue } from "@effect/atom-react";
+import { StaffDialogHost, staffDialogAtom } from "./StaffDialog";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -366,6 +368,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
 
   return (
     <ComposerHandleContext value={composerHandleRef}>
+      <StaffDialogHost />
       <ThreadContextDragGhost />
       <CommandDialog
         open={state.open}
@@ -607,6 +610,8 @@ function OpenCommandPaletteDialog(props: {
             : null;
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
+  const openStaff = useAtomSet(staffDialogAtom);
+  const isStaff = !!activeThread && isStaffProjectId(activeThread.projectId);
   const activeCopyProject = activeCopyThreadOrDraft
     ? projects.find(
         (project) =>
@@ -1613,7 +1618,7 @@ function OpenCommandPaletteDialog(props: {
       currentProject?.title ??
       null;
 
-    if (activeProjectTitle) {
+    if (!isStaff && activeProjectTitle) {
       actionItems.push({
         kind: "action",
         value: "action:new-thread",
@@ -1928,33 +1933,51 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+  if (!isStaff) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-file-picker",
+      searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"],
+      title: gt`Go to file`,
+      icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      shortcutCommand: "filePicker.toggle",
+      run: async () => {
+        openChildSearch("files", { query, linkedThreadSearch });
+      },
+    });
 
-  actionItems.push({
-    kind: "action",
-    value: "action:open-file-picker",
-    searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"],
-    title: gt`Go to file`,
-    icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
-    shortcutCommand: "filePicker.toggle",
-    run: async () => {
-      openChildSearch("files", { query, linkedThreadSearch });
-    },
-  });
-
-  actionItems.push({
-    kind: "action",
-    value: "action:search-project-contents",
-    searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
-    title: gt`Search project contents`,
-    icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
-    shortcutCommand: "projectSearch.toggle",
-    run: async () => {
-      openChildSearch("content", { query, linkedThreadSearch });
-    },
-  });
-
+    actionItems.push({
+      kind: "action",
+      value: "action:search-project-contents",
+      searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
+      title: gt`Search project contents`,
+      icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      shortcutCommand: "projectSearch.toggle",
+      run: async () => {
+        openChildSearch("content", { query, linkedThreadSearch });
+      },
+    });
+  }
+  for (const option of addProjectEnvironmentOptions) {
+    if (
+      !option.isConnected ||
+      !readEnvironmentScope(option.environmentId, AuthOrchestrationOperateScope)
+    )
+      continue;
+    actionItems.push({
+      kind: "action",
+      value: "action:new-staff:" + option.environmentId,
+      searchTerms: ["new staff", "topic", option.label],
+      title: gt`New Staff`,
+      description: option.label,
+      icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openStaff({ kind: "create", environmentId: option.environmentId });
+      },
+    });
+  }
   if (newProjectEnvironmentOptions.length > 0) {
     actionItems.push({
       kind: "action",

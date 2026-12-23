@@ -1,6 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  isStaffProjectId,
+  type ScopedThreadRef,
   type ScopedProjectRef,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -8,7 +10,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { newThreadId } from "~/lib/utils";
 import { useDestinationThreadShells, useProject } from "~/state/entities";
@@ -17,6 +19,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { SidebarMenuButton } from "../ui/sidebar";
 import { Button } from "../ui/button";
 import { useProjectChatDefaults } from "./ProjectChatSettingsDialog";
 
@@ -64,12 +67,16 @@ export function ProjectChatEntry({
   return enabled ? <StartProjectChat project={project} draftId={draftId} /> : null;
 }
 
-function StartProjectChat({
+export function StartProjectChat({
+  children,
+  navigateToThread,
   project,
   draftId,
 }: {
   project: ScopedProjectRef;
   draftId: DraftId | undefined;
+  children?: ReactNode;
+  navigateToThread?: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
   const projectName = useProject(project)?.title.trim();
@@ -94,7 +101,12 @@ function StartProjectChat({
       input: {
         threadId,
         projectId: project.projectId,
-        title: projectName ? gt`${{ projectName }} · Project chat` : gt`Project chat`,
+        title:
+          projectName && isStaffProjectId(project.projectId)
+            ? projectName
+            : projectName
+              ? gt`${{ projectName }} · Project chat`
+              : gt`Project chat`,
         projectChat: {},
         modelSelection: preferred,
         runtimeMode:
@@ -111,11 +123,21 @@ function StartProjectChat({
     const store = useComposerDraftStore.getState();
     const prompt = draftId && store.getComposerDraft(draftId)?.prompt;
     if (prompt) store.setPrompt(ref, prompt);
+    if (navigateToThread) {
+      navigateToThread(ref);
+      return;
+    }
     await navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(ref),
     });
   };
+  if (children)
+    return (
+      <SidebarMenuButton disabled={!preferred || creating} onClick={() => void start()}>
+        {children}
+      </SidebarMenuButton>
+    );
   return (
     <Button
       size="sm-touch"

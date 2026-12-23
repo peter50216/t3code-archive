@@ -64,6 +64,7 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   isProjectChat?: boolean;
+  isStaff?: boolean;
   onOpenProjectChatSettings?: (() => void) | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
@@ -92,6 +93,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   activeThreadTitle,
   isProjectChat,
+  isStaff,
   onOpenProjectChatSettings,
   activeThreadLinkOrigin,
   isServerThread,
@@ -418,7 +420,7 @@ export const ChatHeader = memo(function ChatHeader({
                   aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
                   aria-haspopup="menu"
                   onClick={openMenuFromTitle}
-                  onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
+                  onDoubleClick={canOperateThread && !isStaff ? handleTitleDoubleClick : undefined}
                   className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 />
               }

@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  projectChatQuestions,
   createQuestionAnnouncer,
   createQuestionBatcher,
   groupOpenQuestions,
@@ -92,6 +93,25 @@ describe("groupOpenQuestions", () => {
     ]);
     expect(groups).toEqual([]);
   });
+});
+
+it("counts a coordinator's cross-project questions only in its own environment", () => {
+  const other = { projectId: ProjectId.make("other") };
+  const worker = question("r1", "worker", 1, other);
+  const sources = [
+    {
+      environmentId: laptop,
+      result: loaded(worker, question("r2", "unrelated", 2, other), question("r3", "local", 3)),
+    },
+    { environmentId: server, result: loaded(worker) },
+  ];
+  expect(
+    projectChatQuestions(
+      sources,
+      { environmentId: laptop, projectId: ProjectId.make("project") },
+      (id) => id === worker.threadId,
+    ),
+  ).toEqual({ questionCount: 2, questionThreadIds: new Set(["worker", "local"]) });
 });
 
 describe("questionCardPrompt", () => {

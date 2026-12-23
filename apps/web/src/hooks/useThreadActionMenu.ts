@@ -17,6 +17,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  isStaffProjectId,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -439,6 +440,20 @@ export function useThreadActionMenu(input: {
           return;
       }
     };
+    if (isStaffProjectId(thread.projectId)) {
+      // The Staff row manages its title and lifecycle. The backing folder stays private.
+      return {
+        items: items.filter(
+          ({ id }) =>
+            id === "find" ||
+            id === "popout" ||
+            id === "share-guest" ||
+            id === "copy-thread" ||
+            id === "mark-unread",
+        ),
+        run,
+      };
+    }
     return { items, run };
   };
 

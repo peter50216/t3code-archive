@@ -1,9 +1,9 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { groupProjects, projectStatuses } from "../chat/projectStatus";
+import { groupProjects, projectStatuses, type ProjectStatus } from "../chat/projectStatus";
 import { ProjectStatusBadge } from "../chat/ProjectStatusBadge";
 import { useUiStateStore } from "~/uiStateStore";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { isStaffProjectId, type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { LayoutDashboardIcon, MessagesSquareIcon } from "lucide-react";
@@ -52,15 +52,29 @@ export function useProjectChatGroups(
   projectNames: ReadonlyMap<string, string>,
 ) {
   const visits = useUiStateStore((state) => (enabled ? state.threadLastVisitedAtById : null));
-  if (!visits) return [];
+  if (!visits)
+    return {
+      groups: [],
+      statuses: new Map<string, ProjectStatus>(),
+    };
   const statuses = projectStatuses(threads, visits);
-  return groupProjects(
-    Array.from(chats, ([key, chat]) => {
-      const status = statuses.get(key);
-      const title = projectNames.get(`${chat.environmentId}:${chat.projectId}`) ?? chat.title;
-      return { key, chat, title, status, activity: status?.activity ?? Date.parse(chat.updatedAt) };
-    }),
+  const groups = groupProjects(
+    Array.from(
+      [...chats].filter(([, chat]) => !isStaffProjectId(chat.projectId)),
+      ([key, chat]) => {
+        const status = statuses.get(key);
+        const title = projectNames.get(`${chat.environmentId}:${chat.projectId}`) ?? chat.title;
+        return {
+          key,
+          chat,
+          title,
+          status,
+          activity: status?.activity ?? Date.parse(chat.updatedAt),
+        };
+      },
+    ),
   );
+  return { groups, statuses };
 }
 
 export function SidebarProjects({
@@ -71,7 +85,7 @@ export function SidebarProjects({
   dashboard,
   blocking,
 }: {
-  groups: ReturnType<typeof useProjectChatGroups>;
+  groups: ReturnType<typeof useProjectChatGroups>["groups"];
   environments: ReadonlyMap<EnvironmentId, string>;
   navigate: (ref: ScopedThreadRef) => void;
   activeKey: string | null;

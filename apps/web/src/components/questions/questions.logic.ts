@@ -9,6 +9,7 @@ import type {
   ProviderInstanceId,
   QuestionList,
   QuestionListItem,
+  ScopedProjectRef,
   ThreadId,
 } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
@@ -39,6 +40,24 @@ export interface QuestionThreadGroup {
 
 function loadedQuestions(result: QuestionSource["result"]): ReadonlyArray<QuestionListItem> {
   return AsyncResult.getOrElse(result, () => null)?.questions ?? [];
+}
+
+export function projectChatQuestions(
+  sources: ReadonlyArray<QuestionSource>,
+  project: ScopedProjectRef,
+  ownsWorker: (id: ThreadId) => boolean,
+) {
+  let questionCount = 0;
+  const questionThreadIds = new Set<ThreadId>();
+  for (const source of sources) {
+    if (source.environmentId !== project.environmentId) continue;
+    for (const item of loadedQuestions(source.result)) {
+      if (item.projectId !== project.projectId && !ownsWorker(item.threadId)) continue;
+      questionCount++;
+      questionThreadIds.add(item.threadId);
+    }
+  }
+  return { questionCount, questionThreadIds };
 }
 
 /**

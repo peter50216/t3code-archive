@@ -276,6 +276,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { SidebarStaffs } from "./sidebar/SidebarStaffs";
 import { SidebarProjects, SidebarTabs, useProjectChatGroups } from "./sidebar/SidebarProjects";
 import { isBlockingWorker } from "./chat/workerRequest.logic";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1677,7 +1678,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const projectChatGroups = useProjectChatGroups(
+  const { groups: projectChatGroups, statuses: projectStatuses } = useProjectChatGroups(
     projectsTab,
     projectChats,
     allThreads,
@@ -3856,6 +3857,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {projectsTab &&
+            connectedEnvironmentIds.map((environmentId) => (
+              <SidebarStaffs
+                key={environmentId}
+                environmentId={environmentId}
+                label={
+                  connectedEnvironmentIds.length > 1
+                    ? environmentLabelById.get(environmentId)
+                    : undefined
+                }
+                canOperate={operableEnvironments.has(environmentId)}
+                statuses={projectStatuses}
+                activeKey={routeThreadKey}
+                navigate={navigateToThread}
+              />
+            ))}
           {projectsTab && (
             <SidebarProjects
               groups={projectChatGroups}
