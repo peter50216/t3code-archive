@@ -24,15 +24,29 @@ export function StartProjectChat({
   children: ReactNode;
   navigateToThread: (ref: ScopedThreadRef) => void;
 }) {
+  const { canOperate, ready, creating, start } = useStartProjectChat(project);
+  if (!canOperate) return null;
+  const open = async () => {
+    const thread = await start();
+    if (thread) navigateToThread(thread);
+  };
+  return (
+    <SidebarMenuButton aria-disabled={!ready || creating} onClick={() => void open()}>
+      {children}
+    </SidebarMenuButton>
+  );
+}
+
+export function useStartProjectChat(project: ScopedProjectRef) {
   const gt = useGT();
   const projectName = useProject(project)?.title.trim();
   const canOperate = useEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope);
   const create = useOrchestrationCommand(threadEnvironment.create);
   const [creating, setCreating] = useState(false);
   const { preferred, settings } = useProjectChatDefaults(project);
-  if (!canOperate) return null;
+
   const start = async () => {
-    if (!preferred || creating) return;
+    if (!canOperate || !preferred || creating) return null;
     setCreating(true);
     const threadId = newThreadId();
     const result = await create({
@@ -51,13 +65,7 @@ export function StartProjectChat({
       },
     });
     setCreating(false);
-    if (result._tag !== "Success") return;
-    const ref = scopeThreadRef(project.environmentId, threadId);
-    navigateToThread(ref);
+    return result._tag === "Success" ? scopeThreadRef(project.environmentId, threadId) : null;
   };
-  return (
-    <SidebarMenuButton aria-disabled={!preferred || creating} onClick={() => void start()}>
-      {children}
-    </SidebarMenuButton>
-  );
+  return { canOperate, ready: canOperate && !!preferred, creating, start };
 }

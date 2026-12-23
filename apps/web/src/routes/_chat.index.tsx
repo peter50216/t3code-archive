@@ -2,11 +2,21 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  CHIEF_PROJECT_ID,
+  type EnvironmentId,
+  type ScopedProjectRef,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useStartProjectChat } from "../components/chat/ProjectChatEntry";
+import { environmentProjects } from "../state/projects";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { Button } from "../components/ui/button";
@@ -29,7 +39,11 @@ import {
   useEnvironments,
   usePrimaryEnvironment,
 } from "../state/environments";
-import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
+import {
+  useEnvironmentShellStatus,
+  expectsPrimaryEnvironment,
+  useEnvironmentShellHasSnapshot,
+} from "../state/shell";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
@@ -38,12 +52,105 @@ function ChatIndexRouteView() {
   const { environments, isReady } = useEnvironments();
   const [preferProjects] = useSidebarProjectsTab();
 
+  const primary = usePrimaryEnvironment();
+  const primaryHasSnapshot = useEnvironmentShellHasSnapshot(primary?.environmentId ?? null);
+  const connected = useConnectedEnvironmentIds();
+  const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  // A linked machine's cache can beat primary discovery. Bound the wait in case
+  // discovery fails before the primary even has a connection state.
+  const [deadline] = useState(() => deadlineAfter(PRIMARY_STARTUP_TIMEOUT_MS));
+  const phase = primary?.connection.phase ?? "available";
+  const starting = phase === "available" || phase === "connecting";
+  const waitingForPrimary =
+    !bootstrapped &&
+    !primaryHasSnapshot &&
+    (starting || phase === "connected") &&
+    expectsPrimaryEnvironment();
+  const timedOut = useDeadlinePassed(deadline);
+
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return preferProjects ? <IndexProjectsLanding /> : <IndexDraftLanding />;
+  const fallback = preferProjects ? <IndexProjectsLanding /> : <IndexDraftLanding />;
+  if (isElectron && preferProjects) return fallback;
+  if (waitingForPrimary && !timedOut) return null;
+  const environmentId =
+    primary && connected.includes(primary.environmentId)
+      ? primary.environmentId
+      : (connected[0] ?? primary?.environmentId);
+  if (!environmentId && !bootstrapped && !timedOut && !isElectron) return null;
+  if (!environmentId || isElectron) return fallback;
+  return (
+    <ChiefLanding
+      key={environmentId}
+      environmentId={environmentId}
+      timedOut={timedOut}
+      fallback={fallback}
+    />
+  );
+}
+
+function ChiefLanding({
+  environmentId,
+  fallback,
+  timedOut,
+}: {
+  environmentId: EnvironmentId;
+  timedOut: boolean;
+  fallback: ReactNode;
+}) {
+  const router = useRouter();
+  const project = scopeProjectRef(environmentId, CHIEF_PROJECT_ID);
+  const chief = useAtomValue(environmentProjects.chiefProjectAtom(environmentId));
+  const threadId = useAtomValue(environmentProjects.staffThreadIdAtom(project));
+  const live = useEnvironmentShellStatus(environmentId) === "live";
+  const connected = useConnectedEnvironmentIds().includes(environmentId);
+  const navigate = (thread: ScopedThreadRef) => {
+    if (router.state.location.pathname === "/") {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(thread),
+        replace: true,
+      });
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replace the index when the Chief thread arrives
+  useEffect(() => {
+    if (threadId) navigate(scopeThreadRef(environmentId, threadId));
+  }, [environmentId, threadId, navigate]);
+
+  if (threadId) return null;
+  if (!live && !timedOut && (connected || chief)) return null;
+  if (!chief || chief.archivedAt || !connected || !live) return fallback;
+  return <StartChief project={project} navigate={navigate} fallback={fallback} />;
+}
+
+function StartChief({
+  project,
+  navigate,
+  fallback,
+}: {
+  project: ScopedProjectRef;
+  navigate: (thread: ScopedThreadRef) => void;
+  fallback: ReactNode;
+}) {
+  const router = useRouter();
+  const { ready, start } = useStartProjectChat(project);
+  const attempted = useRef(false);
+  const [failed, setFailed] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- create a missing Chief chat once for this home visit
+  useEffect(() => {
+    if (!ready || attempted.current || router.state.location.pathname !== "/") return;
+    attempted.current = true;
+    void start().then((thread) => {
+      if (thread) navigate(thread);
+      else setFailed(true);
+    });
+  }, [ready, router, start, navigate]);
+  return failed || !ready ? fallback : null;
 }
 
 function IndexProjectsLanding() {
@@ -66,7 +173,6 @@ function IndexDraftLanding() {
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const primary = usePrimaryEnvironment();
-  const primaryHasSnapshot = useEnvironmentShellHasSnapshot(primary?.environmentId ?? null);
   const connected = useConnectedEnvironmentIds();
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
@@ -75,25 +181,12 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
-  // A linked machine's cache can beat primary discovery. Bound the wait in case
-  // discovery fails before the primary even has a connection state.
-  const [deadline] = useState(() => deadlineAfter(PRIMARY_STARTUP_TIMEOUT_MS));
-  const phase = primary?.connection.phase ?? "available";
-  const starting = phase === "available" || phase === "connecting";
-  const waitingForPrimary =
-    !bootstrapped &&
-    !primaryHasSnapshot &&
-    (starting || phase === "connected") &&
-    expectsPrimaryEnvironment();
-  const timedOut = useDeadlinePassed(waitingForPrimary ? deadline : null);
-
-  const homeProject = pickHomeProject({
+  const mostRecentProject = pickHomeProject({
     projects,
     threads,
     connectedEnvironmentIds: connected,
     primary,
   });
-  const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
