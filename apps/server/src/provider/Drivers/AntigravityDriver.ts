@@ -412,7 +412,7 @@ export const AntigravityDriver: ProviderDriver<
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const grants = makeAntigravityGrants(yield* SqlClient.SqlClient);
+    const grants = yield* makeAntigravityGrants(yield* SqlClient.SqlClient);
     const host = yield* ProviderHost.ProviderHost;
     const selfInvocation = yield* resolveSelfInvocation();
     const driverScope = yield* Effect.scope;

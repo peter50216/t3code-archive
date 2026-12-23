@@ -4,7 +4,6 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import migrateGrants from "../../persistence/Migrations/178_AntigravityGrants.ts";
 import { makeAntigravityGrants } from "../../provider/acp/AntigravityGrants.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1803,7 +1802,8 @@ describe("Antigravity remembered permissions", () => {
         const projectId = ProjectId.make("first");
         const other = ProjectId.make("second");
         const open = Effect.fnUntraced(function* (name: string, project: ProjectId = projectId) {
-          const grants = makeAntigravityGrants(yield* SqlClient.SqlClient);
+          const grants = yield* makeAntigravityGrants(yield* SqlClient.SqlClient);
+          let unread = false;
           let request: EffectAcpSchema.RequestPermissionRequest;
           let reply: EffectAcpSchema.RequestPermissionResponse | undefined;
           const agy = yield* openAgyHarness({
@@ -1814,6 +1814,16 @@ describe("Antigravity remembered permissions", () => {
             runtime: {
               onPrompt: (_prompt, _options, controller) =>
                 Effect.gen(function* () {
+                  if (unread) {
+                    yield* controller.emitUndecodableNotification("session/update", {
+                      sessionId: SESSION_ID,
+                      update: {
+                        sessionUpdate: "tool_call_update",
+                        toolCallId: request.toolCall.toolCallId,
+                        locations: [{ path: 7 }],
+                      },
+                    });
+                  }
                   reply = yield* controller.requestPermission(request);
                   yield* controller.emitText("Done.");
                   return END_TURN;
@@ -1825,9 +1835,10 @@ describe("Antigravity remembered permissions", () => {
             decision?: "acceptForSession" | "acceptAlways" | "accept",
             rawInput: Record<string, unknown> = { CommandLine: "pwd", Cwd: "/work" },
             native = false,
-            warning = false,
+            issue?: "warning" | "unread",
             kind: "read" | "edit" | "execute" = "execute",
           ) {
+            unread = issue === "unread";
             const id = String(++index);
             const before = agy.harness.requests().length;
             request = {
@@ -1838,7 +1849,9 @@ describe("Antigravity remembered permissions", () => {
                   optionId: id,
                   name: "Allow",
                   kind: "allow_once",
-                  ...(warning ? { _meta: { "agy.security.warning": { title: "Warning" } } } : {}),
+                  ...(issue === "warning"
+                    ? { _meta: { "agy.security.warning": { title: "Warning" } } }
+                    : {}),
                 },
                 ...(native
                   ? [{ optionId: "native", name: "Always", kind: "allow_always" as const }]
@@ -1850,6 +1863,18 @@ describe("Antigravity remembered permissions", () => {
             const turn = yield* agy.thread.startTurn("check");
             if (decision) {
               const pending = yield* turn.awaitRequest();
+              if (unread) {
+                const { turnItem: item } = yield* agy.harness.awaitEventOf(
+                  "turn_item.updated",
+                  ({ turnItem }) =>
+                    turnItem.type === "approval_request" && turnItem.requestId === pending.id,
+                );
+                assert(item.type === "approval_request");
+                assert.deepEqual(
+                  item.options?.map((option) => option.decision),
+                  ["accept", "decline", "cancel"],
+                );
+              }
               yield* turn.respond({ requestId: pending.id, decision });
             }
             yield* turn.awaitTerminal();
@@ -1863,19 +1888,19 @@ describe("Antigravity remembered permissions", () => {
           });
         });
         yield* Effect.gen(function* () {
-          yield* migrateGrants;
           const first = yield* open("one");
           yield* first("acceptForSession");
           yield* first();
+          yield* first("accept", undefined, false, "unread");
           yield* first("accept", { CommandLine: "pwd", Cwd: "/elsewhere" });
           yield* first("accept", { CommandLine: "pwd && ls", Cwd: "/work" });
-          yield* first("accept", undefined, false, true);
+          yield* first("accept", undefined, false, "warning");
           yield* first("accept", { CommandLine: "pwd", Cwd: "/work", BypassSandbox: true });
           const file = { AbsolutePath: "/work/readme" };
-          yield* first("acceptForSession", file, false, false, "read");
-          yield* first(undefined, file, false, false, "read");
-          yield* first("accept", file, false, false, "edit");
-          yield* first("accept", { AbsolutePath: "/work/other" }, false, false, "read");
+          yield* first("acceptForSession", file, false, undefined, "read");
+          yield* first(undefined, file, false, undefined, "read");
+          yield* first("accept", file, false, undefined, "edit");
+          yield* first("accept", { AbsolutePath: "/work/other" }, false, undefined, "read");
           const second = yield* open("two");
           yield* second("acceptForSession", undefined, true);
           yield* second("acceptAlways", undefined, true);
@@ -1885,9 +1910,14 @@ describe("Antigravity remembered permissions", () => {
           yield* separate("accept");
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })), Effect.scoped);
         yield* Effect.gen(function* () {
-          const grants = makeAntigravityGrants(yield* SqlClient.SqlClient);
+          const grants = yield* makeAntigravityGrants(yield* SqlClient.SqlClient);
+          const sql = yield* SqlClient.SqlClient;
+          assert.isEmpty(
+            yield* sql`SELECT name FROM sqlite_master WHERE name = 'effect_sql_migrations'`,
+          );
           const reloaded = yield* open("three");
           yield* reloaded();
+          yield* reloaded("accept", undefined, false, "unread");
           const saved = yield* grants.list(projectId);
           assert.lengthOf(saved, 1);
           yield* grants.revoke(other, { id: saved[0]!.id });

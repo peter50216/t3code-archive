@@ -5,7 +5,22 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 const decodeGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(AntigravityPermission));
 
-export function makeAntigravityGrants(sql: SqlClient.SqlClient) {
+export const makeAntigravityGrants = Effect.fn("AntigravityGrants.make")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  // Fork-only tables must not reserve an upstream migration number.
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS antigravity_grants (
+      id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+      project_id TEXT NOT NULL,
+      permission TEXT NOT NULL
+    )
+  `;
+  yield* sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS antigravity_grants_project_permission
+    ON antigravity_grants (project_id, permission)
+  `;
+
   return {
     has: Effect.fn("AntigravityGrants.has")(function* (projectId: ProjectId, permission: string) {
       const rows =
@@ -33,4 +48,4 @@ export function makeAntigravityGrants(sql: SqlClient.SqlClient) {
         ).pipe(Effect.asVoid),
     ),
   };
-}
+}, Effect.orDie);

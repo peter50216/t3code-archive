@@ -3397,7 +3397,7 @@ const layerWsRpc = (
         const webPush = yield* WebPushNotifications.WebPushNotifications;
         const currentSessionId = currentSession.sessionId;
         const sql = yield* SqlClient.SqlClient;
-        const grants = makeAntigravityGrants(sql);
+        const grants = yield* makeAntigravityGrants(sql);
         const grantError = () =>
           new OrchestrationDispatchCommandError({
             message: "Could not access Antigravity permissions.",

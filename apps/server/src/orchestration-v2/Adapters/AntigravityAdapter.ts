@@ -128,7 +128,7 @@ function subagentModelSelection(
 }
 
 export interface AntigravityAdapterOptions {
-  readonly grants?: ReturnType<typeof makeAntigravityGrants>;
+  readonly grants?: Effect.Success<ReturnType<typeof makeAntigravityGrants>>;
   readonly instanceId: ProviderInstanceId;
   readonly selfInvocation: SelfInvocation;
   readonly makeRuntime: (

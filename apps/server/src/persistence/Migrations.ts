@@ -510,7 +510,6 @@ const migrationEntries = [
     "ProviderAutoUpdateReleases",
     () => import("./Migrations/177_ProviderAutoUpdateReleases.ts"),
   ],
-  [178, "AntigravityGrants", () => import("./Migrations/178_AntigravityGrants.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

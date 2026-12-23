@@ -115,6 +115,7 @@ import {
   extractMcpToolCallIdentity,
   findModelConfigOption,
   makeAcpUnreadToolCalls,
+  hasNonEditChange,
   mergeToolCallState,
   parsePermissionRequest,
   parseSessionUpdateEvent,
@@ -8955,6 +8956,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 const previous = namesPaths
                   ? {
                       ...stored,
+                      ...(hasNonEditChange(update.content)
+                        ? { hasNonEditChange: true as const }
+                        : {}),
                       changedPaths: mergeAcpChangedPaths(stored.changedPaths, chunkPaths),
                     }
                   : stored;
@@ -10279,13 +10283,15 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     };
                   }
                   const approvalContext = yield* activeContext;
-                  const grant = flavor.permissionGrant?.(
-                    params,
-                    approvalContext.input.appThread,
-                    params.sessionId === (yield* Ref.get(activeSessionId))
-                      ? approvalContext.tools.get(params.toolCall.toolCallId)
-                      : undefined,
-                  );
+                  const grant = unreadToolCalls.has(params.sessionId, params.toolCall.toolCallId)
+                    ? undefined
+                    : flavor.permissionGrant?.(
+                        params,
+                        approvalContext.input.appThread,
+                        params.sessionId === (yield* Ref.get(activeSessionId))
+                          ? approvalContext.tools.get(params.toolCall.toolCallId)
+                          : undefined,
+                      );
                   if (grant && (sessionGrants.has(grant.key) || (yield* grant.hasProjectGrant))) {
                     return {
                       _tag: "Immediate" as const,

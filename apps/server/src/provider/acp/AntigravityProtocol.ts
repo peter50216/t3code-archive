@@ -19,6 +19,7 @@ import * as AcpWireSchema from "effect-acp/schema-v1";
 
 import {
   ACP_RAW_INPUT_PATH_KEYS,
+  acpCanonicalPathForContainment,
   acpChangedPathsOfToolCall,
 } from "@t3tools/provider-acp/server/clientPolicy";
 import type {
@@ -30,6 +31,7 @@ import { parseElicitationForm } from "@t3tools/provider-acp/server/elicitationFo
 import {
   extractMcpToolCallIdentity,
   extractPermissionFilePaths,
+  hasNonEditChange,
   type AcpPermissionRequest,
   type AcpToolCallState,
 } from "@t3tools/provider-acp/server/runtimeModel";
@@ -1110,6 +1112,8 @@ export function antigravityPermissionGrant(
   const { toolCall, options, subject } = request;
   const { kind, rawInput } = toolCall;
   if (
+    tracked?.hasNonEditChange ||
+    toolCall.content?.some(hasNonEditChange) ||
     isAntigravityUserInputRequest(request) ||
     (subject && subject.type !== "tool_call" && subject.type !== "command") ||
     [
@@ -1179,8 +1183,10 @@ export function antigravityPermissionGrant(
     path = normalized.values().next().value;
   }
   if (!path) return undefined;
+  const canonicalPath = acpCanonicalPathForContainment(path);
+  if (!canonicalPath) return undefined;
   return {
-    key: JSON.stringify({ kind, path, command, bypassSandbox }),
+    key: JSON.stringify({ kind, path, canonicalPath, command, bypassSandbox }),
     once: once.optionId,
     nativeSession: options.some((o) => o.kind === "allow_always"),
     options: antigravityApprovalOptions(request, true),

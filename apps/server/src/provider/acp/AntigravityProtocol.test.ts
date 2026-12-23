@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The test redirects a real directory symlink.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import type * as EffectAcpSchema from "effect-acp/compat";
@@ -149,6 +153,64 @@ describe("Antigravity permissions and questions", () => {
       { optionId: "stop-this-command", name: "Deny", kind: "reject_once" },
     ],
   } satisfies EffectAcpSchema.RequestPermissionRequest;
+
+  it("never reuses an edit grant for a deletion", () => {
+    const edit = (operation: "modify" | "delete") =>
+      ({
+        ...permissionRequest,
+        toolCall: {
+          toolCallId: "edit",
+          kind: "edit",
+          content: [{ type: "diff", changes: [{ operation, path: "/repo/a" }] }],
+        },
+      }) satisfies EffectAcpSchema.RequestPermissionRequest;
+    expect(antigravityPermissionGrant(edit("modify"))).toBeDefined();
+    expect(antigravityPermissionGrant(edit("delete"))).toBeUndefined();
+    const tracked = parseToolUpdate({
+      sessionId: permissionRequest.sessionId,
+      update: { sessionUpdate: "tool_call", title: "Edit", ...edit("delete").toolCall },
+    }).toolCall;
+    expect(antigravityPermissionGrant(edit("modify"), tracked)).toBeUndefined();
+  });
+
+  it("resolves the file and command directory again after a symlink changes", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agy-grant-"));
+    try {
+      const link = NodePath.join(root, "link");
+      const pointTo = (name: string) => {
+        const target = NodePath.join(root, name);
+        NodeFS.mkdirSync(target);
+        NodeFS.writeFileSync(NodePath.join(target, "a"), "");
+        NodeFS.symlinkSync(target, link, "junction");
+      };
+      const keys = () => [
+        antigravityPermissionGrant({
+          ...permissionRequest,
+          toolCall: { ...permissionRequest.toolCall, rawInput: { CommandLine: "pwd", Cwd: link } },
+        })?.key,
+        antigravityPermissionGrant({
+          ...permissionRequest,
+          toolCall: {
+            toolCallId: "file",
+            kind: "edit",
+            rawInput: { TargetFile: NodePath.join(link, "a") },
+          },
+        })?.key,
+      ];
+      pointTo("first");
+      const original = keys();
+      expect(original).not.toContain(undefined);
+      NodeFS.unlinkSync(link);
+      pointTo("second");
+      const changed = keys();
+      expect(changed[0]).not.toBe(original[0]);
+      expect(changed[1]).not.toBe(original[1]);
+      NodeFS.rmSync(NodePath.join(root, "second"), { recursive: true });
+      expect(keys()).toEqual([undefined, undefined]);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("only offers both scopes for exact, unambiguous requests with an allow-once option", () => {
     const options = permissionRequest.options.slice(1);
