@@ -72,9 +72,21 @@ it("labels Chief and Staffs without changing ordinary mobile rows or mixing envi
     const coordinator = (projectId: ProjectId) =>
       scopeThreadShell(environmentId, { ...v2ThreadShell, projectId, projectChat: {} });
     const ordinary = scopeThreadShell(environmentId, v2ThreadShell);
+    const coordinators = registry.get(projects.coordinatorProjectsAtom);
+    const archived = new Map(
+      [...coordinators].map(
+        ([key, project]) => [key, { ...project, archivedAt: project.createdAt }] as const,
+      ),
+    );
+    expect(
+      coordinatorThreadTitles([coordinator(staffId)], archived, {
+        chief: "Chief",
+        staffs: "Staffs",
+      }),
+    ).toMatchObject([{ settledOverride: "settled", settledAt: v2Project.createdAt }]);
     const rows = coordinatorThreadTitles(
       [coordinator(CHIEF_PROJECT_ID), coordinator(staffId), ordinary],
-      registry.get(projects.coordinatorProjectsAtom),
+      coordinators,
       { chief: "Chief", staffs: "Staffs" },
     );
     expect(rows.map((row) => row.title)).toEqual([

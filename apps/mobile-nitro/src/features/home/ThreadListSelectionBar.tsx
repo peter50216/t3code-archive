@@ -1,3 +1,4 @@
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import {
   resolveThreadListSnoozeMenuSelection,
   resolveThreadListSnoozePresets,
@@ -76,9 +77,12 @@ export function ThreadListSelectionBar(props: {
   const settleLabel = isSubset(plan.settle.length)
     ? m(msg`Settle (${{ count: plan.settle.length }})`)
     : m(msg({ context: "verb, thread action" })`Settle`);
-  const unsettleLabel = isSubset(plan.unsettle.length)
-    ? m(msg`Un-settle (${{ count: plan.unsettle.length }})`)
-    : m(msg({ context: "verb, thread action" })`Un-settle`);
+  const unsettleLabel =
+    plan.unsettle.length > 0 && plan.unsettle.every(isTopicStaffChat)
+      ? m(msg("Reopen"))
+      : isSubset(plan.unsettle.length)
+        ? m(msg`Un-settle (${{ count: plan.unsettle.length }})`)
+        : m(msg({ context: "verb, thread action" })`Un-settle`);
   const archiveLabel = isSubset(plan.archive.length)
     ? m(msg`Archive (${{ count: plan.archive.length }})`)
     : m(msg({ context: "verb, thread action" })`Archive`);

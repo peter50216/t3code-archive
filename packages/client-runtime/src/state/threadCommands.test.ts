@@ -5,6 +5,7 @@ import {
   MessageId,
   RunId,
   ORCHESTRATION_V2_WS_METHODS,
+  WS_METHODS,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -46,6 +47,7 @@ import {
   getShellArrayReplacementIndex,
   type ShellStreamEvent,
 } from "./shellReducer.ts";
+import { v2Project } from "./orchestrationV2TestFixtures.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
@@ -115,9 +117,15 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     command: OrchestrationV2Command;
     reply: Deferred.Deferred<{ sequence: number }, Error>;
   }>();
+  const projectUpdates: unknown[] = [];
   const reconciled = yield* Queue.unbounded<ThreadId>();
   const liveSession = Option.some({
     client: {
+      [WS_METHODS.projectsMutate]: (input: unknown) =>
+        Effect.sync(() => {
+          projectUpdates.push(input);
+          return { sequence: 2 };
+        }),
       [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
         Effect.gen(function* () {
           const reply = yield* Deferred.make<{ sequence: number }, Error>();
@@ -241,6 +249,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     reconnect,
     store,
     requests,
+    projectUpdates,
     reconciled,
     connection,
     connectionFollowed,
@@ -374,6 +383,39 @@ describe("interrupt turn", () => {
 });
 
 describe("remote thread lifecycle commands", () => {
+  it.effect("restores a legacy archived Staff before reopening its settled chat", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const projectId = ProjectId.make("t3:staff:legacy");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        projects: [{ ...v2Project, id: projectId, archivedAt: v2Project.createdAt }],
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            projectId,
+            projectChat: {},
+            settledAt: NOW,
+            settledOverride: "settled",
+          },
+        ],
+      });
+      const result = yield* Effect.forkChild(
+        h.commands.unsettle.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, reason: "user" },
+        }),
+      );
+      const request = yield* Queue.take(h.requests);
+      expect(h.projectUpdates).toMatchObject([
+        { type: "project.update", projectId, archived: false },
+      ]);
+      expect(request.command).toMatchObject({ type: "thread.unsettle", threadId: THREAD_ID });
+      yield* Deferred.succeed(request.reply, { sequence: 3 });
+      yield* Fiber.join(result);
+    }),
+  );
+
   const actions = [
     ["settle", {}, { settledOverride: "settled", pinnedAt: null, snoozedUntil: null }],
     ["unsettle", { reason: "user" }, { settledOverride: "active", settledAt: null }],

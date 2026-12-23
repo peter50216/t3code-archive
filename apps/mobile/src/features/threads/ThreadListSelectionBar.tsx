@@ -1,3 +1,4 @@
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import type { MenuAction } from "@react-native-menu/menu";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
@@ -366,9 +367,12 @@ function ThreadListSelectionBar(props: {
   const settleLabel = isSubset(plan.settle.length)
     ? gt`Settle (${{ count: plan.settle.length }})`
     : gt({ context: "verb, thread action" })`Settle`;
-  const unsettleLabel = isSubset(plan.unsettle.length)
-    ? gt`Un-settle (${{ count: plan.unsettle.length }})`
-    : gt({ context: "verb, thread action" })`Un-settle`;
+  const unsettleLabel =
+    plan.unsettle.length > 0 && plan.unsettle.every(isTopicStaffChat)
+      ? gt`Reopen`
+      : isSubset(plan.unsettle.length)
+        ? gt`Un-settle (${{ count: plan.unsettle.length }})`
+        : gt({ context: "verb, thread action" })`Un-settle`;
   const archiveLabel = isSubset(plan.archive.length)
     ? gt`Archive (${{ count: plan.archive.length }})`
     : gt({ context: "verb, thread action" })`Archive`;

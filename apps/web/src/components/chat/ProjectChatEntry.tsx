@@ -56,7 +56,7 @@ export function StartProjectChat({
     navigateToThread(ref);
   };
   return (
-    <SidebarMenuButton disabled={!preferred || creating} onClick={() => void start()}>
+    <SidebarMenuButton aria-disabled={!preferred || creating} onClick={() => void start()}>
       {children}
     </SidebarMenuButton>
   );

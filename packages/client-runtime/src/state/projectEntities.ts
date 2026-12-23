@@ -10,7 +10,7 @@ import type {
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, EnvironmentProject } from "./models.ts";
-import { scopeProject } from "./models.ts";
+import { isTopicStaffChat, scopeProject } from "./models.ts";
 import { isScratchProject } from "./projects.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "./entities.ts";
@@ -32,9 +32,15 @@ export function coordinatorThreadTitles(
       continue;
     }
     const project = coordinators.get(projectKey(thread));
-    if (project?.archivedAt) continue;
+    if (project?.archivedAt && !isTopicStaffChat(thread)) continue;
     result.push({
       ...thread,
+      ...(project?.archivedAt
+        ? {
+            settledOverride: "settled" as const,
+            settledAt: thread.settledAt ?? project.archivedAt,
+          }
+        : {}),
       title:
         thread.projectId === CHIEF_PROJECT_ID
           ? labels.chief
@@ -202,6 +208,11 @@ export function createEnvironmentProjectAtoms(input: {
     return coordinators;
   });
 
+  const notArchived = Atom.make(false);
+  const archivedStaff = Atom.family((key: string) =>
+    Atom.make((get) => !!get(coordinatorProjectsAtom).get(key)?.archivedAt),
+  );
+
   const projectConfigsReadyAtom = Atom.make((get) => {
     const catalog = get(input.catalogValueAtom);
     if (!catalog.isReady) return false;
@@ -215,6 +226,8 @@ export function createEnvironmentProjectAtoms(input: {
 
   return {
     coordinatorProjectsAtom,
+    archivedStaffAtom: (thread: EnvironmentThreadShell | null | undefined) =>
+      thread && isTopicStaffChat(thread) ? archivedStaff(projectKey(thread)) : notArchived,
     chiefProjectAtom,
     staffProjectsAtom,
     staffThreadIdAtom: (ref: ScopedProjectRef) => staffThreadIdFamily(projectKey(ref)),

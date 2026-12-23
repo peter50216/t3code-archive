@@ -1,3 +1,4 @@
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -11,7 +12,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScopeDenied } from "../../state/server.ts";
 import { useNowAfter, useThreadListNow } from "../../state/threadList.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
+import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import * as Actions from "../home/threadListActions.ts";
 
@@ -25,8 +26,9 @@ export function useThreadTitleMenu(
   const listNow = useThreadListNow(thread ? [thread] : []);
   const gateNow = useNowAfter(threadTitleDeadline(thread));
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
+  const archivedStaff = useAtomValue(environmentProjects.archivedStaffAtom(thread));
   if (!thread || denied || !config) return undefined;
-  const menu = threadTitleActions(thread, now);
+  const menu = threadTitleActions(thread, now, archivedStaff);
   if (!menu) return undefined;
   const pin = {
     id: menu.pin,
@@ -41,7 +43,9 @@ export function useThreadTitleMenu(
       menu.primary === "unsnoozeThread"
         ? m(msg("Wake thread"))
         : menu.primary === "unsettleThread"
-          ? m(msg({ context: "verb, thread action" })`Un-settle`)
+          ? isTopicStaffChat(thread)
+            ? m(msg("Reopen"))
+            : m(msg({ context: "verb, thread action" })`Un-settle`)
           : m(msg({ context: "verb, thread action" })`Settle`),
   };
   const snooze = { id: "snooze", title: m(msg("Snooze until")) };

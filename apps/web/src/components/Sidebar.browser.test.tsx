@@ -54,6 +54,7 @@ import {
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -119,16 +120,24 @@ function project(id: string): Project {
   };
 }
 
-it("orders Staffs by status, keeps archived Staffs separate and opens actions on right-click", async () => {
+it("orders Staffs by status, reopens settled and legacy archived Staffs and opens actions on right-click", async () => {
+  using stack = new DisposableStack();
+  const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  vi.mocked(useOrchestrationCommand).mockReturnValue(command);
+  stack.defer(() => vi.mocked(useOrchestrationCommand).mockReset());
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  stack.defer(() => vi.mocked(useEnvironmentScope).mockReset());
   const projects = ["Done", "Idle", "Working", "Settled", "Archived", "Pending"].map(project);
   const environmentId = EnvironmentId.make("local");
-  const chats = projects.map(({ id, title }) => ({
-    ...makeThreadFixture({ environmentId, projectId: id, id: ThreadId.make(title) }),
-    projectChat: {},
-    settledAt: title === "Settled" ? "2026-02-01T00:00:00.000Z" : null,
-    hasPendingApprovals: title === "Pending",
-    runningSubagentCount: title === "Working" ? 1 : 0,
-  }));
+  const chats = projects
+    .filter((p) => p.title !== "Idle")
+    .map(({ id, title }) => ({
+      ...makeThreadFixture({ environmentId, projectId: id, id: ThreadId.make(title) }),
+      projectChat: {},
+      settledAt: title === "Settled" ? "2026-02-01T00:00:00.000Z" : null,
+      hasPendingApprovals: title === "Pending",
+      runningSubagentCount: title === "Working" ? 1 : 0,
+    }));
   const statuses = projectStatuses(chats, {});
   const key = (id: string) => scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(id)));
   statuses.set(key("Done"), { kind: "done", count: 0, activity: 10 });
@@ -141,7 +150,9 @@ it("orders Staffs by status, keeps archived Staffs separate and opens actions on
     );
   using _ids = vi
     .spyOn(environmentProjects, "staffThreadIdAtom")
-    .mockImplementation(({ projectId }) => Atom.make(ThreadId.make(projectId)));
+    .mockImplementation(({ projectId }) =>
+      Atom.make(projectId === "Idle" ? null : ThreadId.make(projectId)),
+    );
   await using screen = await render(
     <SidebarProvider>
       <SidebarStaffs
@@ -162,11 +173,35 @@ it("orders Staffs by status, keeps archived Staffs separate and opens actions on
       (row) => row.querySelector("span")?.textContent,
     );
   expect(rows()).toEqual(["Pending", "Working", "Done", "Idle"]);
+  await expect
+    .element(screen.getByRole("button", { name: "More actions" }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: /Pending/ }).click({ button: "right" });
   await expect.element(page.getByRole("menuitem", { name: "Edit scope" })).toBeVisible();
-  await userEvent.keyboard("{Escape}");
-  await screen.getByRole("button", { name: "Show archived" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
+  await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
+  expect(command).toHaveBeenCalledWith({ environmentId, input: { threadId: "Pending" } });
+  screen.getByRole("button", { name: "Idle", exact: true }).element().focus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await page.getByRole("menuitem", { name: "Settle", exact: true }).click();
+  expect(command).toHaveBeenCalledWith({
+    environmentId,
+    input: { projectId: "Idle", archived: true },
+  });
+  await screen.getByRole("button", { name: "Show settled Staffs" }).click();
   expect(rows()).toEqual(["Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
+  for (const title of ["Settled", "Archived"]) {
+    await screen.getByText(title, { exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Reopen" }).click();
+  }
+  expect(command).toHaveBeenCalledWith({
+    environmentId,
+    input: { threadId: "Settled", reason: "user" },
+  });
+  expect(command).toHaveBeenCalledWith({
+    environmentId,
+    input: { projectId: "Archived", archived: false },
+  });
 });
 
 // The thread list and its controls belong to General.
@@ -214,6 +249,9 @@ it("opens the dashboard by default and remembers the selected tab on the next ho
       .toHaveAttribute("aria-pressed", "true");
     const toggle = screen.getByRole("heading", { name: "Projects" }).getByRole("button");
     const row = screen.getByRole("button", { name: "active", exact: true });
+    await expect
+      .element(screen.getByRole("button", { name: "More actions" }))
+      .not.toBeInTheDocument();
     await row.click({ button: "right" });
     await expect.element(page.getByRole("menuitem", { name: "Project settings" })).toBeVisible();
     await userEvent.keyboard("{Escape}");

@@ -122,7 +122,11 @@ export function threadTitleDeadline(thread: EnvironmentThreadShell | null) {
   return grace === null ? null : grace + 1;
 }
 
-export function threadTitleActions(thread: EnvironmentThreadShell, now: string) {
+export function threadTitleActions(
+  thread: EnvironmentThreadShell,
+  now: string,
+  archivedStaff = false,
+) {
   if (
     thread.archivedAt !== null ||
     !isListedThreadLineage(thread.lineage) ||
@@ -137,7 +141,7 @@ export function threadTitleActions(thread: EnvironmentThreadShell, now: string) 
     pin: thread.pinnedAt == null ? "pinThread" : "unpinThread",
     primary: snoozed
       ? "unsnoozeThread"
-      : thread.settledOverride === "settled"
+      : archivedStaff || thread.settledOverride === "settled"
         ? "unsettleThread"
         : "settleThread",
     snooze: !snoozed && canSnooze(thread, { now }),

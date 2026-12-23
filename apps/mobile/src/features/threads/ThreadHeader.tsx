@@ -1,3 +1,5 @@
+import { environmentProjects } from "../../state/projects";
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -70,7 +72,8 @@ export function ThreadHeader(props: {
   const listNow = useThreadListNow(thread ? [thread] : []);
   const gateNow = useNowAfter(threadTitleDeadline(thread ?? null));
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
-  const menu = thread && threadTitleActions(thread, now);
+  const archivedStaff = useAtomValue(environmentProjects.archivedStaffAtom(thread));
+  const menu = thread && threadTitleActions(thread, now, archivedStaff);
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
   const titleMenu: AppBarMenuItem[] = [];
@@ -117,7 +120,9 @@ export function ThreadHeader(props: {
         ? { title: gt`Wake thread`, icon: "clock" }
         : id === "unsettleThread"
           ? {
-              title: gt({ context: "verb, thread action" })`Un-settle`,
+              title: isTopicStaffChat(thread)
+                ? gt`Reopen`
+                : gt({ context: "verb, thread action" })`Un-settle`,
               icon: "arrow.uturn.backward",
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };

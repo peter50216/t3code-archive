@@ -1,3 +1,4 @@
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -1518,6 +1519,7 @@ function ThreadListRowView(props: ThreadRowData) {
         context.pinningSupported,
       );
   const canSwipe =
+    (context.settlementSupported || !isTopicStaffChat(thread)) &&
     (customButtons?.primary !== null || customButtons.secondary !== null) &&
     (canOperate || (triageOnly && TRIAGE_ACTION_IDS.has(resolveSwipeActions().primary)));
   const swipeActionSpecs = (): SwipeActionSpec[] => {
@@ -1528,7 +1530,14 @@ function ThreadListRowView(props: ThreadRowData) {
       id: keyof typeof SWIPE_BUTTONS,
       tone: SwipeActionSpec["tone"],
     ): SwipeActionSpec => {
-      const spec = SWIPE_BUTTONS[id];
+      const spec =
+        id === "unsettle" && isTopicStaffChat(thread)
+          ? {
+              label: msg("Reopen"),
+              icon: "arrow.uturn.backward",
+              accessibilityLabel: (title: string) => msg`Reopen ${{ title }}`,
+            }
+          : SWIPE_BUTTONS[id];
       const title = m(spec.label);
       return {
         id,
@@ -1992,11 +2001,16 @@ function threadRowMenu(input: {
     image: "trash",
     destructive: true,
   };
-  const ARCHIVE: RowMenuAction = {
-    id: "archive",
-    title: m(msg({ context: "verb, thread action" })`Archive`),
-    image: "archivebox",
-  };
+  const staff = isTopicStaffChat(thread);
+  const archive: RowMenuAction[] = staff
+    ? []
+    : [
+        {
+          id: "archive",
+          title: m(msg({ context: "verb, thread action" })`Archive`),
+          image: "archivebox",
+        },
+      ];
   const quickTail: RowMenuAction[] = [
     {
       id: "select",
@@ -2170,7 +2184,7 @@ function threadRowMenu(input: {
     handOff,
     destructive: [DELETE],
   };
-  const trailingWithArchive = [...copy, ...autoSettle, ARCHIVE];
+  const trailingWithArchive = [...copy, ...autoSettle, ...archive];
   const layout = (parts: Parameters<typeof layoutThreadListRowMenuActions<RowMenuAction>>[0]) =>
     layoutThreadListRowMenuActions<RowMenuAction>(parts, m).map(toMenuEntry);
   if (input.snoozed) {
@@ -2184,7 +2198,7 @@ function threadRowMenu(input: {
   if (!context.settlementSupported) {
     return layout({
       ...shared,
-      direct: [ARCHIVE, ...pin, ...quickTail],
+      direct: [...archive, ...pin, ...quickTail],
       organize: [...organizeBase, ...reorder],
       trailing: copy,
     });
@@ -2195,7 +2209,7 @@ function threadRowMenu(input: {
       direct: [
         {
           id: "unsettle",
-          title: m(msg({ context: "verb, thread action" })`Un-settle`),
+          title: staff ? m(msg("Reopen")) : m(msg({ context: "verb, thread action" })`Un-settle`),
           image: "arrow.uturn.backward",
         },
         ...pin,

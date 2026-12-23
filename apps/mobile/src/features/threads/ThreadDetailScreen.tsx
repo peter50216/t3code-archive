@@ -1,3 +1,5 @@
+import { environmentProjects } from "../../state/projects";
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -796,7 +798,9 @@ function ThreadDetailBody(
   // The usage-limit recovery card shows this snooze and its Wake now.
   const lifecycleSnoozed =
     snoozed && !threadLimitRecoveryOwnsSnooze(props.selectedThread, Date.parse(lifecycleNow));
-  const settled = configLoaded && props.selectedThread.settledOverride === "settled";
+  const archivedStaff = useAtomValue(environmentProjects.archivedStaffAtom(props.selectedThread));
+  const settled =
+    configLoaded && (archivedStaff || props.selectedThread.settledOverride === "settled");
   const wokeAt = configLoaded ? threadWokeAt(props.selectedThread, { now: lifecycleNow }) : null;
   const woke = isThreadWokeUnseen({
     wokeAt,
@@ -920,7 +924,9 @@ function ThreadDetailBody(
     const actionLabel = lifecycleSnoozed
       ? gt`Wake now`
       : settled
-        ? gt({ context: "verb, thread action" })`Un-settle`
+        ? isTopicStaffChat(props.selectedThread)
+          ? gt`Reopen`
+          : gt({ context: "verb, thread action" })`Un-settle`
         : gt`Dismiss`;
     const wake =
       lifecycleSnoozed &&

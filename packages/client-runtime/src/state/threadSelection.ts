@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { threadRuntimeCanArchive } from "./models.ts";
+import { isTopicStaffChat, threadRuntimeCanArchive } from "./models.ts";
 import type { EnvironmentThreadShell } from "./shell.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 
@@ -215,7 +215,7 @@ export function resolveBulkThreadActions(input: {
     if (canOperate && canMarkThreadUnread(thread)) {
       markUnread.push(thread);
     }
-    if (canOperate && threadRuntimeCanArchive(thread.runtime)) {
+    if (canOperate && !isTopicStaffChat(thread) && threadRuntimeCanArchive(thread.runtime)) {
       archive.push(thread);
     }
     if (canOperate) {

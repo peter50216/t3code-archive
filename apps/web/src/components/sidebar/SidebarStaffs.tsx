@@ -16,7 +16,7 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { EllipsisIcon, MessagesSquareIcon, PlusIcon } from "lucide-react";
+import { MessagesSquareIcon, PlusIcon } from "lucide-react";
 import { threadEnvironment } from "~/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useState, type ReactNode } from "react";
@@ -49,10 +49,10 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
   const gt = useGT();
   const edit = useAtomSet(staffDialogAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const [archived, setArchived] = useState(false);
+  const [showSettled, setShowSettled] = useState(false);
   const chief = useAtomValue(environmentProjects.chiefProjectAtom(props.environmentId));
   const projects = useAtomValue(environmentProjects.staffProjectsAtom(props.environmentId));
-  const { groups, archived: inactive } = groupStaffs(
+  const { groups, settled } = groupStaffs(
     props.environmentId,
     projects,
     props.chats,
@@ -90,18 +90,18 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
           ))}
         </section>
       ))}
-      {inactive.length > 0 && (
+      {settled.length > 0 && (
         <>
           <Button
             size="sm"
             variant="ghost-muted"
-            aria-expanded={archived}
-            onClick={() => setArchived(!archived)}
+            aria-expanded={showSettled}
+            onClick={() => setShowSettled(!showSettled)}
           >
-            {archived ? gt`Hide archived` : gt`Show archived`}
+            {showSettled ? gt`Hide settled Staffs` : gt`Show settled Staffs`}
           </Button>
-          {archived &&
-            inactive.map((project) => <StaffRow key={project.id} {...props} project={project} />)}
+          {showSettled &&
+            settled.map((project) => <StaffRow key={project.id} {...props} project={project} />)}
         </>
       )}
     </section>
@@ -132,6 +132,13 @@ function StaffRow({
   const settle = useOrchestrationCommand(threadEnvironment.settle);
   const unsettle = useOrchestrationCommand(threadEnvironment.unsettle);
   const settled = key && chats.get(key)?.settledAt;
+  const reopen = async () => {
+    if (threadId && settled) {
+      await unsettle({ environmentId, input: { threadId, reason: "user" } });
+    } else if (project.archivedAt) {
+      await update({ environmentId, input: { projectId: project.id, archived: false } });
+    }
+  };
   const removeStaff = async () => {
     const api = readLocalApi();
     if (!api) return;
@@ -169,12 +176,9 @@ function StaffRow({
         [
           { id: "rename", label: gt`Rename` },
           { id: "scope", label: gt`Edit scope` },
-          ...(threadId && !project.archivedAt
-            ? [{ id: "settle", label: settled ? gt`Un-settle thread` : gt`Settle thread` }]
-            : []),
-          ...(!settled || project.archivedAt
-            ? [{ id: "archive", label: project.archivedAt ? gt`Unarchive` : gt`Archive` }]
-            : []),
+          settled || project.archivedAt
+            ? { id: "reopen", label: gt`Reopen` }
+            : { id: "settle", label: gt`Settle` },
           { id: "delete", label: gt`Delete`, destructive: true },
         ],
         position,
@@ -188,15 +192,12 @@ function StaffRow({
         edit({ ...ref, kind: picked.value });
         break;
       case "settle":
-        if (!threadId) return;
-        if (settled) void unsettle({ environmentId, input: { threadId, reason: "user" } });
-        else void settle({ environmentId, input: { threadId } });
+        if (threadId) await settle({ environmentId, input: { threadId } });
+        // Before the first chat, only the project can store the closed state.
+        else await update({ environmentId, input: { projectId: project.id, archived: true } });
         break;
-      case "archive":
-        void update({
-          environmentId,
-          input: { projectId: project.id, archived: !project.archivedAt },
-        });
+      case "reopen":
+        await reopen();
         break;
       case "delete":
         await removeStaff();
@@ -214,7 +215,7 @@ function StaffRow({
   return (
     <>
       <div
-        className="flex items-center gap-1"
+        className="min-w-0"
         onKeyDown={canManage ? openContextMenuFromKeyboard : undefined}
         onContextMenu={(event) => {
           if (!canManage) return;
@@ -222,32 +223,21 @@ function StaffRow({
           void showActions({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
         }}
       >
-        <div className="min-w-0 flex-1">
-          {thread ? (
-            <SidebarMenuButton isActive={activeKey === key} onClick={() => navigate(thread)}>
-              {name}
-            </SidebarMenuButton>
-          ) : canOperate && !project.archivedAt ? (
-            <StartProjectChat project={ref} navigateToThread={navigate}>
-              {name}
-            </StartProjectChat>
-          ) : (
-            <SidebarMenuButton disabled>{name}</SidebarMenuButton>
-          )}
-        </div>
-        {canManage && (
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            aria-label={gt`More actions`}
-            aria-haspopup="menu"
-            onClick={(event) => {
-              const bounds = event.currentTarget.getBoundingClientRect();
-              void showActions({ x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event));
-            }}
+        {thread ? (
+          <SidebarMenuButton isActive={activeKey === key} onClick={() => navigate(thread)}>
+            {name}
+          </SidebarMenuButton>
+        ) : canOperate && !project.archivedAt ? (
+          <StartProjectChat project={ref} navigateToThread={navigate}>
+            {name}
+          </StartProjectChat>
+        ) : (
+          <SidebarMenuButton
+            disabled={!canManage}
+            onClick={canManage ? () => void reopen() : undefined}
           >
-            <EllipsisIcon />
-          </Button>
+            {name}
+          </SidebarMenuButton>
         )}
       </div>
       {key && workerRows.get(key)}

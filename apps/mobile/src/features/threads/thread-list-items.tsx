@@ -1,3 +1,4 @@
+import { isTopicStaffChat } from "@t3tools/client-runtime/state/models";
 import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -1736,6 +1737,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleMoveDown = useCallback(() => onMoveThread?.(thread, "down"), [onMoveThread, thread]);
   const handleArchive = useCallback(() => onArchiveThread(thread), [onArchiveThread, thread]);
 
+  const staff = isTopicStaffChat(thread);
   const canUnsettle = variant === "slim";
   // The gate's only time-dependent edge is the queued-turn grace window, so its
   // expiry is known without a clock: evaluate at the message's own timestamp.
@@ -1984,12 +1986,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
-    const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
+    const archiveActions = staff ? [] : [localized(LEGACY_MENU_ACTIONS[0]!)];
     const shared = {
       secondary: groupsUnderMore ? [...secondaryMetaItems, ...groupMenuItems] : secondaryMetaItems,
       handOff: handOffActions,
     };
-    const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
+    const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, ...archiveActions];
     if (snoozedRow) {
       return layoutThreadListRowMenuActions(
         {
@@ -2006,7 +2008,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [archiveAction, ...pinMenuItems, ...quickTail],
+          direct: [...archiveActions, ...pinMenuItems, ...quickTail],
           organize: [...organizeBase, ...reorderMenuItems],
           trailing: copyActions,
           destructive: [localized(LEGACY_MENU_ACTIONS[1]!)],
@@ -2018,7 +2020,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
-          direct: [localized(SLIM_MENU_ACTIONS[0]!), ...pinMenuItems, ...quickTail],
+          direct: [
+            staff
+              ? { id: "unsettle", title: gt`Reopen`, image: "arrow.uturn.backward" }
+              : localized(SLIM_MENU_ACTIONS[0]!),
+            ...pinMenuItems,
+            ...quickTail,
+          ],
           organize: [
             ...organizeBase,
             ...reorderMenuItems.filter(
@@ -2064,6 +2072,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     groupMenuItems,
     onStartMultiSelect,
     thread.runtime,
+    staff,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -2201,6 +2210,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
   const defaultAction = useMemo(() => {
     if (swipeActions.primary === "archive") {
+      if (staff) return null;
       return {
         accessibilityLabel: gt`Archive ${{ title: thread.title }}`,
         icon: "archivebox" as const,
@@ -2218,6 +2228,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         swipeHint: gt`Opens the thread. Swipe left to wake.`,
         swipeSnoozeHint: gt`Opens the thread. Swipe left for wake and snooze actions.`,
         onPress: handleUnsnooze,
+      };
+    }
+    if (staff && swipeActions.primary === "unsettle") {
+      return {
+        accessibilityLabel: gt`Reopen ${{ title: thread.title }}`,
+        icon: "arrow.uturn.backward" as const,
+        label: gt`Reopen`,
+        swipeHint: gt`Opens the thread. Swipe left to reopen.`,
+        swipeSnoozeHint: gt`Opens the thread. Swipe left to reopen.`,
+        onPress: handleUnsettle,
       };
     }
     return swipeActions.primary === "unsettle"
@@ -2243,6 +2263,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     handleSettle,
     handleUnsettle,
     handleUnsnooze,
+    staff,
     swipeActions.primary,
     thread.title,
   ]);

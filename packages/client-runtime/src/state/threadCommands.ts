@@ -1,4 +1,10 @@
-import { CommandId, type ModelSelection, type RunId, type ThreadId } from "@t3tools/contracts";
+import {
+  isStaffProjectId,
+  CommandId,
+  type ModelSelection,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -11,6 +17,7 @@ import {
 
 import { translatableMessage } from "../errors/translatable.ts";
 import { EnvironmentRpcUnavailableError, isLostTransportCause } from "../rpc/client.ts";
+import { isTopicStaffChat } from "./models.ts";
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
 import { type EnvironmentShellState, shellCommandHistoryInvalidated } from "./environmentShells.ts";
 
@@ -66,6 +73,7 @@ import {
   unlinkThreadIssue,
   unpinThread,
   unsettleThread,
+  updateProject,
   unsnoozeThread,
   updateThreadMetadata,
   visitThread,
@@ -453,6 +461,14 @@ export function createThreadEnvironmentAtoms<R, E>(
         ),
       ),
   };
+  const unsettle = optimistic.cancelQueued(
+    optimistic.wrap(commands.unsettle, ThreadShellUpdates.unsettle),
+    "settle",
+  );
+  const restoreStaff = createEnvironmentCommand(runtime, {
+    label: "environment-data:commands:restore-staff",
+    execute: updateProject,
+  });
   return {
     ...commands,
     regenerateTitle,
@@ -466,10 +482,29 @@ export function createThreadEnvironmentAtoms<R, E>(
       optimistic.queueWhenOffline(commands.settle, () => ({ type: "settle" as const })),
       () => ThreadShellUpdates.settle,
     ),
-    unsettle: optimistic.cancelQueued(
-      optimistic.wrap(commands.unsettle, ThreadShellUpdates.unsettle),
-      "settle",
-    ),
+    unsettle: {
+      label: unsettle.label,
+      run: (registry: AtomRegistry.AtomRegistry, target: Parameters<typeof unsettle.run>[1]) => {
+        const snapshot = registry.get(snapshotAtom(target.environmentId));
+        // Older clients closed a Staff by archiving its project, independently of the chat.
+        if (snapshot?.projects.some((p) => p.archivedAt && isStaffProjectId(p.id))) {
+          const chat = snapshot.threads.find((t) => t.id === target.input.threadId);
+          if (
+            chat &&
+            isTopicStaffChat(chat) &&
+            snapshot.projects.some((p) => p.id === chat.projectId && p.archivedAt)
+          ) {
+            return restoreStaff
+              .run(registry, {
+                environmentId: target.environmentId,
+                input: { projectId: chat.projectId, archived: false },
+              })
+              .pipe(Effect.andThen(() => unsettle.run(registry, target)));
+          }
+        }
+        return unsettle.run(registry, target);
+      },
+    },
     snooze: optimistic.wrap(
       optimistic.queueWhenOffline(commands.snooze, (input) => ({
         type: "snooze" as const,

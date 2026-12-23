@@ -1565,6 +1565,16 @@ describe("thread multi-select state and bulk action planning", () => {
         queuedThreadKeys: new Set([threadSelectionKey(queued)]),
       });
 
+    const staff = makeThread({
+      id: ThreadId.make("staff"),
+      projectId: ProjectId.make("t3:staff:topic"),
+      projectChat: {},
+      title: "Topic",
+    });
+    const withStaff = plan([staff, active]);
+    expect(withStaff.settle).toEqual([staff, active]);
+    expect(withStaff.archive).toEqual([active]);
+
     const allSettled = plan([settled]);
     expect(allSettled.primaryAction).toBe("unsettle");
     expect(allSettled.secondaryAction).toBe("snooze");

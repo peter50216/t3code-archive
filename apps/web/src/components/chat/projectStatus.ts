@@ -135,12 +135,12 @@ export function groupStaffs(
   for (const chat of chats.values()) {
     if (chat.environmentId === environmentId) byProject.set(chat.projectId, chat);
   }
-  const archived: OrchestrationProjectShell[] = [];
+  const settled: OrchestrationProjectShell[] = [];
   const rows = [];
   for (const project of projects) {
     const chat = byProject.get(project.id);
     if (project.archivedAt || chat?.settledAt) {
-      archived.push(project);
+      settled.push(project);
       continue;
     }
     const status = chat ? statuses.get(key(chat)) : undefined;
@@ -152,5 +152,5 @@ export function groupStaffs(
       activity: status?.activity ?? Date.parse(chat?.updatedAt ?? project.updatedAt),
     });
   }
-  return { groups: groupProjects(rows), archived };
+  return { groups: groupProjects(rows), settled };
 }

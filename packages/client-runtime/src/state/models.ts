@@ -3,6 +3,7 @@ import {
   backgroundWorkNeedsUserAction,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
+import { CHIEF_PROJECT_ID, isStaffProjectId } from "@t3tools/contracts";
 import type {
   ThreadLinkedPullRequest,
   EnvironmentId,
@@ -187,6 +188,16 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
     status === "starting" ||
     status === "running" ||
     status === "waiting"
+  );
+}
+
+export function isTopicStaffChat(
+  thread: Pick<OrchestrationV2ThreadShell, "projectId" | "projectChat">,
+) {
+  return (
+    !!thread.projectChat &&
+    thread.projectId !== CHIEF_PROJECT_ID &&
+    isStaffProjectId(thread.projectId)
   );
 }
 
