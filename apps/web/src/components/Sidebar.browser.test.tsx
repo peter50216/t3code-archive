@@ -16,6 +16,7 @@ import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  CHIEF_PROJECT_ID,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
@@ -28,7 +29,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -53,7 +54,8 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { environmentProjects } from "../state/projects";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -120,7 +122,34 @@ function project(id: string): Project {
 const tabKey = "sidebar-projects-tab";
 localStorage.setItem(tabKey, "false");
 
-it("opens the dashboard by default and remembers the selected tab on the next home visit", async () => {
+it("opens Chief from home and leaves explicit destinations alone", async () => {
+  using _context = vi.spyOn(HomeRoute, "useRouteContext").mockReturnValue({
+    authGateState: { status: "authenticated" },
+  });
+  using stack = new DisposableStack();
+  vi.mocked(useConnectedEnvironmentIds).mockReturnValue([EnvironmentId.make("local")]);
+  vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
+  stack.defer(() => {
+    vi.mocked(useConnectedEnvironmentIds).mockReset();
+    vi.mocked(useAllEnvironmentShellsBootstrapped).mockReset();
+  });
+  const chief = Atom.make(ThreadId.make("chief"));
+  const missing = Atom.make(null);
+  using _chief = vi
+    .spyOn(environmentProjects, "staffThreadIdAtom")
+    .mockImplementation((ref) => (ref.projectId === CHIEF_PROJECT_ID ? chief : missing));
+  const Home = HomeRoute.options.component!;
+  {
+    await using screen = await render(<Home />);
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/chief"));
+  }
+  for (const path of ["/local/other", "/settings", "/questions"]) {
+    await using screen = await render(<Home />, { router: path });
+    expect(screen.router?.state.location.pathname).toBe(path);
+  }
+});
+
+it("falls back to the selected tab when Chief is unavailable", async () => {
   using stack = new DisposableStack();
   localStorage.removeItem(tabKey);
   stack.defer(() => localStorage.setItem(tabKey, "false"));
@@ -132,7 +161,7 @@ it("opens the dashboard by default and remembers the selected tab on the next ho
   vi.mocked(useProjects).mockReturnValue([active]);
   vi.mocked(readProject).mockReturnValue(active);
   vi.mocked(useNewThreadHandler).mockReturnValue(start);
-  vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(false);
+  vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
   stack.defer(() => {
     vi.mocked(useProjects).mockReset();
     vi.mocked(readProject).mockReset();
@@ -158,7 +187,6 @@ it("opens the dashboard by default and remembers the selected tab on the next ho
       .toHaveAttribute("aria-pressed", "true");
     await screen.getByRole("button", { name: "General", exact: true }).click();
   }
-  vi.mocked(useAllEnvironmentShellsBootstrapped).mockReturnValue(true);
   {
     await using _screen = await render(<Home />);
     expect(start).toHaveBeenCalledExactlyOnceWith(

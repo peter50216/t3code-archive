@@ -3,6 +3,7 @@
   "name": "T3 Code",
   "short_name": "T3 Code",
   "start_url": "/",
+  "launch_handler": { "client_mode": "navigate-existing" },
   "scope": "/",
   "display": "standalone",
   "background_color": "#161616",

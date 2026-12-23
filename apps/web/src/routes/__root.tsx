@@ -418,7 +418,8 @@ function EventRouter({
         );
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
-      if (readPathname() !== "/") {
+      // The web index owns the landing decision, even if the welcome precedes the shell.
+      if (!isElectron || readPathname() !== "/") {
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {
