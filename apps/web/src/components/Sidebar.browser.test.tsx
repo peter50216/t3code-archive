@@ -55,7 +55,11 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentScope } from "../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -65,6 +69,7 @@ import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import { environmentProjects } from "../state/projects";
 import { staffDialogAtom, StaffDialogHost, StaffScope } from "./StaffDialog";
+import { SidebarDashboard } from "./sidebar/SidebarProjects";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
 import { projectStatuses } from "./chat/projectStatus";
 import Sidebar from "./Sidebar";
@@ -179,7 +184,7 @@ it("defaults Staff scope to no projects and saves either all or individual proje
 });
 
 it("orders Staffs and supports settlement on hover and through the context menu", async () => {
-  await using _viewport = await useDesktopViewport();
+  await using _viewport = await useSidebarViewport();
   using stack = new DisposableStack();
   const navigate = vi.fn();
   const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
@@ -188,7 +193,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   stack.defer(() => vi.mocked(useEnvironmentScope).mockReset());
   const projects = ["Done", "Idle", "Working", "Settled", "Archived", "Pending"].map(project);
-  const environmentId = EnvironmentId.make("local");
+  const environmentId = EnvironmentId.make("staff-order");
   const chats = projects
     .filter((p) => p.title !== "Idle")
     .map(({ id, title }) => ({
@@ -220,13 +225,12 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     <SidebarProvider>
       <style>{appCss}</style>
       <SidebarStaffs
-        environmentId={environmentId}
+        environments={[{ environmentId, canOperate: true, label: undefined }]}
+        overview={<SidebarDashboard dashboard={false} blocking={0} />}
         chats={new Map(chats.map((chat) => [key(chat.id), chat]))}
         statuses={statuses}
-        label={undefined}
         activeKey={null}
         workerRows={new Map()}
-        canOperate
         navigate={navigate}
       />
       <StaffDialogHost />
@@ -254,7 +258,7 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     scopeThreadRef(environmentId, ThreadId.make(CHIEF_PROJECT_ID)),
   );
   navigate.mockClear();
-  expect(rows()).toEqual(["Chief", "Pending", "Working", "Done", "Idle"]);
+  expect(rows()).toEqual(["Chief", "Dashboard", "Pending", "Working", "Done", "Idle"]);
   await expect
     .element(screen.getByRole("button", { name: "More actions" }))
     .not.toBeInTheDocument();
@@ -281,8 +285,17 @@ it("orders Staffs and supports settlement on hover and through the context menu"
     environmentId,
     input: { projectId: "Idle", archived: true },
   });
-  await screen.getByRole("button", { name: "Show settled Staffs" }).click();
-  expect(rows()).toEqual(["Chief", "Pending", "Working", "Done", "Idle", "Settled", "Archived"]);
+  await screen.getByRole("button", { name: "Settled Staffs 2" }).click();
+  expect(rows()).toEqual([
+    "Chief",
+    "Dashboard",
+    "Pending",
+    "Working",
+    "Done",
+    "Idle",
+    "Settled",
+    "Archived",
+  ]);
   command.mockClear();
   await userEvent.hover(screen.getByText("Settled", { exact: true }));
   await screen.getByRole("button", { name: "Reopen" }).first().click();
@@ -337,6 +350,91 @@ it("opens Chief from home and leaves explicit destinations alone", async () => {
   }
 });
 
+it.each([1280, 390])(
+  "opens a project-scoped Staff from the Projects tab at %i px",
+  async (width) => {
+    await using _viewport = await useSidebarViewport(width);
+    using stack = new DisposableStack();
+    localStorage.setItem(tabKey, "true");
+    stack.defer(() => localStorage.setItem(tabKey, "false"));
+    const docs = project("Docs");
+    const environmentId = docs.environmentId;
+    const start = vi.fn();
+    vi.mocked(useProjects).mockReturnValue([docs, project("Code")]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([environmentId]);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([environmentId]));
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(environmentId, ProjectId.make("Code")),
+      defaultProjectFallbackReady: true,
+      handleNewThread: start,
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(useEnvironmentsWithScope).mockReset();
+      vi.mocked(useHandleNewThread).mockReset();
+    });
+    using _chief = vi
+      .spyOn(environmentProjects, "chiefProjectAtom")
+      .mockReturnValue(Atom.make(project(CHIEF_PROJECT_ID)));
+    using _staffs = vi
+      .spyOn(environmentProjects, "staffProjectsAtom")
+      .mockReturnValue(
+        Atom.make([
+          project("Open topic"),
+          { ...project("Closed topic"), archivedAt: docs.createdAt },
+        ]),
+      );
+    using _ids = vi
+      .spyOn(environmentProjects, "staffThreadIdAtom")
+      .mockReturnValue(Atom.make(ThreadId.make("chat")));
+    await using screen = await render(
+      <SidebarProvider>
+        <style>{appCss}</style>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <StaffDialogHost />
+      </SidebarProvider>,
+    );
+    const settled = screen.getByRole("button", { name: "Settled Staffs 1" });
+    const projects = screen.getByRole("button", { name: "Projects 2" });
+    const order = [
+      screen.getByRole("button", { name: "Chief" }),
+      screen.getByRole("link", { name: "Dashboard" }),
+      screen.getByRole("button", { name: "Open topic" }),
+      settled,
+      projects,
+    ];
+    await expect.element(projects).toBeInTheDocument();
+    const positions = order.map((row) => row.element().getBoundingClientRect().top);
+    expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+    expect(new Set(positions).size).toBe(order.length);
+    expect(settled.element().className).toBe(projects.element().className);
+    for (const fold of [settled, projects]) {
+      expect(fold.element().classList.contains("text-sidebar-muted-foreground")).toBe(true);
+      expect(fold.element().querySelector(".tabular-nums + svg")).toBeTruthy();
+      expect(getComputedStyle(fold.element()).height).toBe("32px");
+    }
+    const row = screen.getByRole("button", { name: "Docs, New Staff" });
+    await row.click();
+    await expect.element(page.getByRole("checkbox", { name: "Docs" })).toBeChecked();
+    await expect.element(page.getByRole("checkbox", { name: "Code" })).not.toBeChecked();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "New Staff" }).click();
+    await expect.element(page.getByRole("checkbox", { name: "Docs" })).toBeChecked();
+    expect(start).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+  },
+);
+
 it("falls back to the selected tab when Chief is unavailable", async () => {
   using stack = new DisposableStack();
   const foldKey = "sidebar-projects-collapsed";
@@ -376,8 +474,8 @@ it("falls back to the selected tab when Chief is unavailable", async () => {
     await expect
       .element(screen.getByRole("button", { name: "Projects", exact: true, pressed: true }))
       .toHaveAttribute("aria-pressed", "true");
-    const toggle = screen.getByRole("heading", { name: "Projects" }).getByRole("button");
-    const row = screen.getByRole("button", { name: "active", exact: true });
+    const toggle = screen.getByRole("button", { name: /Projects\s*1/ });
+    const row = screen.getByRole("button", { name: "active, New Staff", exact: true });
     await expect
       .element(screen.getByRole("button", { name: "More actions" }))
       .not.toBeInTheDocument();
@@ -390,10 +488,12 @@ it("falls back to the selected tab when Chief is unavailable", async () => {
   }
   {
     await using screen = await render(sidebar);
-    const toggle = screen.getByRole("heading", { name: "Projects" }).getByRole("button");
+    const toggle = screen.getByRole("button", { name: /Projects\s*1/ });
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
-    await expect.element(screen.getByRole("button", { name: "active", exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "active, New Staff", exact: true }))
+      .toBeVisible();
     await screen.getByRole("button", { name: "General", exact: true }).click();
   }
   {
@@ -1326,9 +1426,9 @@ describe("sidebar settled placement", () => {
   });
 });
 
-async function useDesktopViewport() {
+async function useSidebarViewport(width = 1280) {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
-  await page.viewport(1280, 800);
+  await page.viewport(width, 800);
   return { [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height) };
 }
 
@@ -1537,7 +1637,7 @@ describe("sidebar thread card layout", () => {
     const { layout, heights } = row;
     const environments = "environments" in row ? row.environments : 1;
     const scale = ("fontSize" in row ? row.fontSize : 16) / 16;
-    await using _viewport = await useDesktopViewport();
+    await using _viewport = await useSidebarViewport();
     using stack = new DisposableStack();
     const root = document.documentElement;
     const previousFontSize = root.style.fontSize;
@@ -1737,7 +1837,7 @@ describe("sidebar thread card layout", () => {
   });
 
   it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {
-    await using _viewport = await useDesktopViewport();
+    await using _viewport = await useSidebarViewport();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));

@@ -13,12 +13,16 @@ export function CollapsibleSectionHeader({
   expanded,
   tone = "muted",
   variant = "default",
-  accessory,
+  count,
+  accessory = count === undefined ? undefined : (
+    <span className="font-normal tabular-nums">{count}</span>
+  ),
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
   expanded: boolean;
   tone?: keyof typeof tones;
   variant?: "default" | "panel";
+  count?: number;
   accessory?: ReactNode;
 }) {
   return (

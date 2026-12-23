@@ -10,7 +10,7 @@ import {
 } from "./chat/threadContextDrag";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -287,7 +287,13 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarStaffs } from "./sidebar/SidebarStaffs";
-import { SidebarProjects, SidebarTabs, useCoordinatorStatuses } from "./sidebar/SidebarProjects";
+import { staffDialogAtom } from "./StaffDialog";
+import {
+  SidebarDashboard,
+  SidebarProjects,
+  SidebarTabs,
+  useCoordinatorStatuses,
+} from "./sidebar/SidebarProjects";
 import { isBlockingWorker } from "./chat/workerRequest.logic";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -1459,7 +1465,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     setDraggedProjectKey(null);
   });
-  function projectFolderThreadTarget(group: SidebarProjectSnapshot) {
+  function projectFolderTarget(group: SidebarProjectSnapshot) {
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1468,11 +1474,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }),
     });
     const target = entry?.targetProject ?? group;
-    return readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id));
+    const ref = scopeProjectRef(target.environmentId, target.id);
+    return projectsTab ? ref : readNewThreadProjectRef(ref);
   }
+  const editStaff = useAtomSet(staffDialogAtom);
+  const startStaff = (ref: ScopedProjectRef) => {
+    if (isMobile) setOpenMobile(false);
+    editStaff({ kind: "create", ...ref });
+  };
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
-    void handleNewThread(projectFolderThreadTarget(group));
+    void handleNewThread(projectFolderTarget(group));
   });
   const handleProjectContextMenu = useStableCallback(
     async (
@@ -1495,7 +1507,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const canOperate = (member: { environmentId: EnvironmentId }) =>
         allConnectedEnvironmentIds.includes(member.environmentId) &&
         readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope);
-      const threadTarget = projectRef ?? projectFolderThreadTarget(group);
+      const threadTarget = projectRef ?? projectFolderTarget(group);
       const canStartThread =
         !group.archived &&
         canOperate(threadTarget) &&
@@ -1511,7 +1523,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           joinMenuGroups([
             [
               ...(canStartThread
-                ? [{ id: "new-thread", label: gt`New thread`, icon: "message-square-plus" }]
+                ? [
+                    {
+                      id: "new-thread",
+                      label: projectsTab ? gt`New Staff` : gt`New thread`,
+                      icon: "message-square-plus",
+                    },
+                  ]
                 : []),
               ...(canOrganize
                 ? [
@@ -1557,6 +1575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (clicked._tag === "Failure") return;
       switch (clicked.value) {
         case "new-thread":
+          if (projectsTab) return startStaff(threadTarget);
           if (isMobile) setOpenMobile(false);
           void handleNewThread(threadTarget);
           return;
@@ -3985,34 +4004,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {projectsTab &&
-            connectedEnvironmentIds.map((environmentId) => (
+          {projectsTab && (
+            <>
               <SidebarStaffs
-                key={environmentId}
-                environmentId={environmentId}
-                label={
-                  connectedEnvironmentIds.length > 1
-                    ? environmentLabelById.get(environmentId)
-                    : undefined
+                environments={connectedEnvironmentIds.map((environmentId) => ({
+                  environmentId,
+                  label:
+                    connectedEnvironmentIds.length > 1
+                      ? environmentLabelById.get(environmentId)
+                      : undefined,
+                  canOperate: operableEnvironments.has(environmentId),
+                }))}
+                overview={
+                  <SidebarDashboard
+                    dashboard={dashboard}
+                    blocking={
+                      allThreads.filter((t) => !t.archivedAt && isBlockingWorker(t.source)).length
+                    }
+                  />
                 }
-                canOperate={operableEnvironments.has(environmentId)}
                 statuses={projectStatuses}
                 chats={projectChats}
                 workerRows={workerRows}
                 activeKey={routeThreadKey}
                 navigate={navigateToThread}
               />
-            ))}
-          {projectsTab && (
-            <SidebarProjects
-              groups={scopeGroups}
-              start={startThreadInProjectFolder}
-              onContextMenu={handleProjectContextMenu}
-              dashboard={dashboard}
-              blocking={
-                allThreads.filter((t) => !t.archivedAt && isBlockingWorker(t.source)).length
-              }
-            />
+              <SidebarProjects
+                groups={scopeGroups}
+                start={(group) => startStaff(projectFolderTarget(group))}
+                onContextMenu={handleProjectContextMenu}
+              />
+            </>
           )}
           {showRecentSearches ? (
             <>

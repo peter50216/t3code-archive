@@ -7,10 +7,11 @@ import { useUiStateStore } from "~/uiStateStore";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { T } from "gt-react";
-import { ChevronRightIcon, LayoutDashboardIcon, FolderIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { LayoutDashboardIcon, FolderIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { useOpenQuestionCount } from "../questions/useOpenQuestions";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Badge } from "../ui/badge";
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 
@@ -55,12 +56,37 @@ export function useCoordinatorStatuses(
   return visits ? projectStatuses(threads, visits) : new Map<string, ProjectStatus>();
 }
 
+export function SidebarDashboard({
+  dashboard,
+  blocking,
+}: {
+  dashboard: boolean;
+  blocking: number;
+}) {
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const count = useOpenQuestionCount() + blocking;
+  return (
+    <SidebarMenuButton
+      isActive={dashboard}
+      ref={dashboard ? reveal : undefined}
+      render={<Link to="/dashboard" />}
+      onClick={() => {
+        if (isMobile) setOpenMobile(false);
+      }}
+    >
+      <LayoutDashboardIcon />
+      <span className="flex-1 truncate">
+        <T>Dashboard</T>
+      </span>
+      {count > 0 && <Badge variant="warning">{count}</Badge>}
+    </SidebarMenuButton>
+  );
+}
+
 export function SidebarProjects({
   groups,
   start,
   onContextMenu,
-  dashboard,
-  blocking,
 }: {
   groups: readonly SidebarProjectSnapshot[];
   onContextMenu: (
@@ -69,51 +95,30 @@ export function SidebarProjects({
     source: ContextMenuSource,
   ) => void;
   start: (group: SidebarProjectSnapshot) => void;
-  dashboard: boolean;
-  blocking: number;
 }) {
-  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const gt = useGT();
   const [collapsed, setCollapsed] = useLocalStorage(
     "sidebar-projects-collapsed",
     false,
     Schema.Boolean,
   );
-  const count = useOpenQuestionCount() + blocking;
   return (
     <>
-      <SidebarMenuButton
-        isActive={dashboard}
-        ref={dashboard ? reveal : undefined}
-        render={<Link to="/dashboard" />}
-        onClick={() => {
-          if (isMobile) setOpenMobile(false);
-        }}
-      >
-        <LayoutDashboardIcon />
-        <span className="flex-1 truncate">
-          <T>Dashboard</T>
-        </span>
-        {count > 0 && <Badge variant="warning">{count}</Badge>}
-      </SidebarMenuButton>
-      <div className="my-2 border-t border-sidebar-border" />
-      <h2>
-        <button
-          type="button"
-          aria-expanded={!collapsed}
+      <h2 className="relative mx-0.5 h-8">
+        <CollapsibleSectionHeader
+          expanded={!collapsed}
+          count={groups.length}
           onClick={() => setCollapsed(!collapsed)}
-          className="flex w-full items-center gap-1 rounded-(--control-radius) px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <ChevronRightIcon
-            aria-hidden
-            className={cn("size-3.5", collapsed ? "rtl:rotate-180" : "rotate-90")}
-          />
           <T>Projects</T>
-        </button>
+        </CollapsibleSectionHeader>
       </h2>
       {!collapsed &&
         groups.map((group) => (
           <SidebarMenuButton
             key={group.projectKey}
+            title={gt`New Staff`}
+            aria-label={`${group.displayName}, ${gt`New Staff`}`}
             onClick={() => start(group)}
             onKeyDown={openContextMenuFromKeyboard}
             onContextMenu={(event) => {

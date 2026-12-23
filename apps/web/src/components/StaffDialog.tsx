@@ -28,7 +28,7 @@ import {
 import { Input } from "./ui/input";
 
 type StaffAction =
-  | { kind: "create"; environmentId: EnvironmentId }
+  | { kind: "create"; environmentId: EnvironmentId; projectId?: ScopedProjectRef["projectId"] }
   | ({ kind: "scope" | "rename" } & ScopedProjectRef);
 export const staffDialogAtom = Atom.make<StaffAction | null>(null);
 
@@ -84,7 +84,9 @@ function StaffDialog({ action, close }: { action: StaffAction; close: () => void
   const scope = useAtomValue(
     action.kind === "scope" ? environmentProjects.staffScopeAtom(action) : emptyScope,
   );
-  const [selected, setSelected] = useState(scope.scopedProjectIds);
+  const [selected, setSelected] = useState(
+    action.kind === "create" && action.projectId ? [action.projectId] : scope.scopedProjectIds,
+  );
   const [allProjects, setAllProjects] = useState(scope.allProjects);
   const [title, setTitle] = useState(project?.title ?? "");
   const [busy, setBusy] = useState(false);

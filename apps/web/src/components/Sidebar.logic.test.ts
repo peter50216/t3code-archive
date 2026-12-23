@@ -50,7 +50,12 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
-import { groupProjects, projectStatuses, type ProjectStatus } from "./chat/projectStatus";
+import {
+  groupStaffs,
+  groupProjects,
+  projectStatuses,
+  type ProjectStatus,
+} from "./chat/projectStatus";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
@@ -292,6 +297,27 @@ it("keeps delegated requests and unseen results visible after the project chat g
       {},
     ).get(key),
   ).toMatchObject({ kind: "idle" });
+});
+
+it("counts archived Staffs and settled chats only in their own environment", () => {
+  const chat = makeThread({ settledAt: "2026-03-09T10:03:00.000Z" });
+  const topic = {
+    id: chat.projectId,
+    title: "Topic",
+    workspaceRoot: "/topic",
+    createdAt: chat.createdAt,
+    updatedAt: chat.updatedAt,
+    defaultModelSelection: null,
+    scripts: [],
+  };
+  const archived = { ...topic, id: ProjectId.make("archived"), archivedAt: chat.createdAt };
+  const groups = (id: EnvironmentId) =>
+    groupStaffs(id, [topic, archived], new Map([[chat.id, chat]]), new Map());
+  expect(groups(localEnvironmentId)).toMatchObject({ groups: [], settled: [topic, archived] });
+  expect(groups(EnvironmentId.make("remote"))).toMatchObject({
+    groups: [{ kind: "idle", rows: [{ project: topic }] }],
+    settled: [archived],
+  });
 });
 
 it("puts pending decisions first even without a chat and separates unseen results from idle projects", () => {

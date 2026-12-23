@@ -34,6 +34,8 @@ import { groupStaffs, type ProjectStatus } from "../chat/projectStatus";
 import { Button } from "../ui/button";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
+import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SidebarSettlementButton } from "./SidebarSettlementButton";
 
 interface StaffProps {
@@ -46,20 +48,89 @@ interface StaffProps {
   statuses: ReadonlyMap<string, ProjectStatus>;
 }
 
-export function SidebarStaffs({ label, ...props }: StaffProps & { label: string | undefined }) {
+const staffLists = environmentAtomList("sidebar-staffs", (id) =>
+  environmentProjects.staffProjectsAtom(id),
+);
+
+export function SidebarStaffs({
+  environments,
+  overview,
+  ...props
+}: Omit<StaffProps, "environmentId" | "canOperate"> & {
+  environments: readonly {
+    environmentId: EnvironmentId;
+    canOperate: boolean;
+    label: string | undefined;
+  }[];
+  overview: ReactNode;
+}) {
+  const gt = useGT();
+  const [showSettled, setShowSettled] = useState(false);
+  const lists = useAtomValue(
+    staffLists(environmentIdsKey(environments.map((e) => e.environmentId))),
+  );
+  const sections = environments.map((environment, index) => ({
+    environment,
+    ...groupStaffs(environment.environmentId, lists[index]!, props.chats, props.statuses),
+  }));
+  const settledCount = sections.reduce((count, section) => count + section.settled.length, 0);
+  return (
+    <>
+      {environments.map((environment) => (
+        <ChiefRow key={environment.environmentId} {...props} {...environment} />
+      ))}
+      {overview}
+      {sections.map(({ environment, groups }) =>
+        groups.map(({ kind, rows }) => (
+          <section key={environment.environmentId + kind} className="mb-2">
+            <h3 className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">
+              {kind === "active" ? <T>Active</T> : <T>Idle</T>} {environment.label}
+            </h3>
+            {rows.map(({ project }) => (
+              <StaffRow key={project.id} {...props} {...environment} project={project} />
+            ))}
+          </section>
+        )),
+      )}
+      {settledCount > 0 && (
+        <>
+          <h2 className="relative mx-0.5 h-8">
+            <CollapsibleSectionHeader
+              count={settledCount}
+              expanded={showSettled}
+              onClick={() => setShowSettled(!showSettled)}
+            >
+              {gt`Settled Staffs`}
+            </CollapsibleSectionHeader>
+          </h2>
+          {showSettled &&
+            sections.map(
+              ({ environment, settled }) =>
+                settled.length > 0 && (
+                  <section key={environment.environmentId}>
+                    {environment.label && (
+                      <h3 className="px-2 text-xs text-sidebar-muted-foreground">
+                        {environment.label}
+                      </h3>
+                    )}
+                    {settled.map((project) => (
+                      <StaffRow key={project.id} {...props} {...environment} project={project} />
+                    ))}
+                  </section>
+                ),
+            )}
+        </>
+      )}
+    </>
+  );
+}
+
+function ChiefRow({ label, ...props }: StaffProps & { label: string | undefined }) {
   const gt = useGT();
   const edit = useAtomSet(staffDialogAtom);
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const [showSettled, setShowSettled] = useState(false);
   const chief = useAtomValue(environmentProjects.chiefProjectAtom(props.environmentId));
-  const projects = useAtomValue(environmentProjects.staffProjectsAtom(props.environmentId));
-  const { groups, settled } = groupStaffs(
-    props.environmentId,
-    projects,
-    props.chats,
-    props.statuses,
-  );
-  if (!props.canOperate && !projects.length && !chief) return null;
+  if (!props.canOperate && !chief) return null;
   const actions = (
     <>
       {label && (
@@ -91,38 +162,10 @@ export function SidebarStaffs({ label, ...props }: StaffProps & { label: string 
       )}
     </>
   );
-  return (
-    <section className="mb-2 border-b border-sidebar-border pb-2">
-      {chief ? (
-        <StaffRow {...props} project={chief} actions={actions} />
-      ) : (
-        <div className="flex items-center justify-end gap-1">{actions}</div>
-      )}
-      {groups.map(({ kind, rows }) => (
-        <section key={kind} className="mb-2">
-          <h3 className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-sidebar-muted-foreground">
-            {kind === "active" ? <T>Active</T> : <T>Idle</T>}
-          </h3>
-          {rows.map(({ project }) => (
-            <StaffRow key={project.id} {...props} project={project} />
-          ))}
-        </section>
-      ))}
-      {settled.length > 0 && (
-        <>
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            aria-expanded={showSettled}
-            onClick={() => setShowSettled(!showSettled)}
-          >
-            {showSettled ? gt`Hide settled Staffs` : gt`Show settled Staffs`}
-          </Button>
-          {showSettled &&
-            settled.map((project) => <StaffRow key={project.id} {...props} project={project} />)}
-        </>
-      )}
-    </section>
+  return chief ? (
+    <StaffRow {...props} project={chief} actions={actions} />
+  ) : (
+    <div className="flex items-center justify-end gap-1">{actions}</div>
   );
 }
 
