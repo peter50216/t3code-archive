@@ -555,6 +555,12 @@ it.effect("Staff instructions distinguish no projects from explicit access to al
       "Report assignments and end your turn. Do not poll. Review results on wake.",
     );
     assert.notInclude(note, "t3_staff_create");
+    assert.notInclude(note, "offer to settle");
+    assert.notInclude(note, "Explain that it can reopen");
+    assert.include(
+      note,
+      "On user request use t3_thread_organize with action settle or unsettle and omit threadId.",
+    );
     assert.include(
       projectChatNote({}, { ...data, projectScope: "all" }, now),
       "across all projects",
